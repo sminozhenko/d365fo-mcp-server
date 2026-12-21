@@ -434,6 +434,27 @@ interface Reference {
 }
 
 /**
+ * An argument the tool does not take, refused with the ones it does.
+ *
+ * FindReferencesArgsSchema is a plain z.object(), which strips unknown keys:
+ * `offset` (there is no paging) returned the first rows again as if it had
+ * worked, and a misspelt `limt` was dropped the same way.
+ */
+function refuseUnknownArguments(args: unknown) {
+  if (!args || typeof args !== 'object') return null;
+  const known = Object.keys(FindReferencesArgsSchema.shape);
+  const unknown = Object.keys(args).filter(k => !known.includes(k));
+  if (unknown.length === 0) return null;
+  const names = unknown.map(k => `\`${k}\``).join(', ');
+  let text = `find_references does not take ${names}: nothing was looked up. ` +
+    `Its arguments: targetName, targetType, ownerName, limit.`;
+  if (unknown.some(k => /^(offset|skip|page|pageSize|cursor|start)$/i.test(k))) {
+    text += ' It has no paging: raise `limit`, or narrow the target (`Owner.member`, `targetType`).';
+  }
+  return { content: [{ type: 'text', text }], isError: true };
+}
+
+/**
  * A menu item's where-used from the xref DB leaves out the menus that hold it (a
  * menu extension's element names the item in <MenuItemName>, and where-used came
  * back 0 although one did), so a menu-item lookup also reports its placements,
@@ -444,6 +465,8 @@ export async function findReferencesTool(
   context: XppServerContext,
   mode: ServerMode = SERVER_MODE,
 ) {
+  const refused = refuseUnknownArguments(request.params.arguments);
+  if (refused) return refused;
   const result: any = await findReferencesCore(request, context, mode);
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
   if (!parsed.success || parsed.data.targetType !== 'menu-item') return result;
