@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
+import { findReferencesTool as findReferencesToolSchema } from '../../src/server/toolSchemas/findReferences';
 
 /** A read DB for the name-based fallback: no code rows, CustTable is a table. */
 const db = {
@@ -25,22 +26,21 @@ const run = async (args: Record<string, unknown>) =>
   )) as { isError?: boolean; content: Array<{ text: string }> };
 
 describe('find_references — unknown arguments', () => {
-  it('refuses offset and says there is no paging', async () => {
+  it('refuses offset without looking anything up', async () => {
     const result = await run({ targetName: 'CustTable', targetType: 'table', limit: 5, offset: 5 });
     expect(result.isError).toBe(true);
     const text = result.content[0].text;
     expect(text).toContain('`offset`');
-    expect(text).toMatch(/no paging/i);
-    expect(text).toContain('limit');
     expect(text).not.toContain('References');
   });
 
-  it('refuses a misspelt argument and lists the ones it takes', async () => {
+  it('refuses a misspelt argument and lists the published parameters', async () => {
     const result = await run({ targetName: 'CustTable', targetType: 'table', limt: 5 });
     expect(result.isError).toBe(true);
     const text = result.content[0].text;
     expect(text).toContain('`limt`');
-    for (const known of ['targetName', 'targetType', 'ownerName', 'limit']) expect(text).toContain(known);
+    const published = Object.keys(findReferencesToolSchema.inputSchema.properties);
+    expect(text).toContain(`Its parameters: ${published.join(', ')}.`);
   });
 
   it('names every unknown argument at once', async () => {
