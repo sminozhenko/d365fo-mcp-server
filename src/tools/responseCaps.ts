@@ -43,6 +43,11 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // mid-row with advice naming parameters labels does not have.
   labels:                           12000,
   security_info:                    8000,
+  // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
+  // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
+  // own rows to stay under this (bridgeAdapter.ts FIND_REFERENCES_REPLY_BUDGET),
+  // so the cap is a backstop for the other paths (fallback with includeContext).
+  find_references:                  12000,
   extension_info:                   6000,
   prepare:                          12000,
   get_knowledge:                    16000,
@@ -107,6 +112,9 @@ const TRUNCATION_ADVICE: Record<string, string> = {
     'and `domain` to stay in one toolkit. For form work, `action="spec"` with one pattern is the narrow call.',
   labels:
     'Ask for less: labels(action="list") pages with maxResults and params={offset}; search takes maxResults and a narrower query.',
+  find_references:
+    'find_references has no paging. Ask for less: lower `limit`, pass `referencedFrom` ("code" or "metadata") ' +
+    'for one side only, or narrow the target (`Owner.member`, `targetType`).',
   security_info:
     'Narrow it: one artifact per call (mode="artifact", name, artifactType), ' +
     'includeChain=false to skip the hierarchy walk, or mode="coverage" with a single objectName.',
