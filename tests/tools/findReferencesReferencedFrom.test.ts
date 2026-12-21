@@ -107,6 +107,13 @@ describe('find_references — referencedFrom', () => {
     expect(text).not.toMatch(/Total References Found:\s*0/);
   });
 
+  it('filters label references and says how many it left out', async () => {
+    const { text } = await run({ targetName: '@SYS1', referencedFrom: 'code', limit: 20 }, bridgeWith(2, 3));
+    expect(text).toContain('**Total:** 2 reference(s) found');
+    expect(text).toContain('3 from declarative metadata not listed (referencedFrom: code)');
+    expect(text).not.toContain('includes both X++ code and declarative metadata');
+  });
+
   it('refuses a value it does not know', async () => {
     const { isError, text } = await run({ ...table, referencedFrom: 'forms' }, bridgeWith(1, 1));
     expect(isError).toBe(true);

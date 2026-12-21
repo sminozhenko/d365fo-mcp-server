@@ -736,7 +736,9 @@ export async function tryBridgeReferences(
         `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
         `${other} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n` }] } };
     }
-    return { status: 'ok', result: formatLabelReferences(kept, label, limit, xrefSourceLabel(bridge)) };
+    const note = from === 'all' ? undefined
+      : `${merged.length - kept.length} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).`;
+    return { status: 'ok', result: formatLabelReferences(kept, label, limit, xrefSourceLabel(bridge), note) };
   }
 
   {
@@ -962,7 +964,9 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
  * explicit — a label is typically referenced far more from metadata (form
  * captions, field/EDT labels, menu-item captions, …) than from X++ code.
  */
-function formatLabelReferences(references: BridgeReferenceInfo[], label: string, limit: number, source: string): ToolResult {
+function formatLabelReferences(
+  references: BridgeReferenceInfo[], label: string, limit: number, source: string, filterNote?: string,
+): ToolResult {
   type LabelRefRow = ParsedLabelSource & { module?: string; line: number };
   const parsed: LabelRefRow[] = references.map(r => ({
     ...parseLabelSource(r.sourcePath),
@@ -972,7 +976,9 @@ function formatLabelReferences(references: BridgeReferenceInfo[], label: string,
 
   let out = `# References to label \`${label}\`\n\n`;
   out += `**Total:** ${references.length} reference(s) found\n`;
-  out += `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
+  out += filterNote
+    ? `_Source: ${source}_\n\n> ${filterNote}\n\n`
+    : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
 
   // Summary: count by source object type (most-referenced first). This counts
   // ALL references, whereas the detail section below is capped at `limit` — so
