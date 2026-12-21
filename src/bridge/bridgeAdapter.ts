@@ -675,6 +675,7 @@ export async function tryBridgeReferences(
   displayName?: string,
   formatAs: 'default' | 'label' = 'default',
   from: ReferencedFrom = 'all',
+  budget = Number.POSITIVE_INFINITY,
 ): Promise<BridgeReferencesOutcome> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return { status: 'unavailable' };
   // Accept several candidate paths (e.g. one per container type when an owner
@@ -858,12 +859,15 @@ export async function tryBridgeReferences(
     const [code0, metadata0] = sharesOf(limit);
     const wanted = code0 + metadata0;
     let out = render(wanted, false);
-    if (out.length > FIND_REFERENCES_REPLY_BUDGET) {
+    // `budget`: the characters the caller has for this reply (find_references:
+    // its reply cap less what it appends), so the cap never cuts the list. Rows
+    // are left out to stay under it, and counted as left out.
+    if (out.length > budget) {
       let lo = 0;
       let hi = wanted - 1;
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
-        if (render(mid, true).length <= FIND_REFERENCES_REPLY_BUDGET) lo = mid;
+        if (render(mid, true).length <= budget) lo = mid;
         else hi = mid - 1;
       }
       out = render(lo, true);
@@ -875,13 +879,6 @@ export async function tryBridgeReferences(
 
 /** Which references find_references keeps: all, X++ code only, or declarative metadata only. */
 export type ReferencedFrom = 'all' | 'code' | 'metadata';
-
-/**
- * The size an xref reply keeps under, below find_references' response cap
- * (12,000 in tools/responseCaps.ts) with room for what the tool appends (menu
- * placements). Rows are left out to stay under it, and counted as left out.
- */
-export const FIND_REFERENCES_REPLY_BUDGET = 11_000;
 
 /** Rows the C# bridge returns per candidate path at most (its SELECT TOP 500). */
 const XREF_ROW_CAP = 500;

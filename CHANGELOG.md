@@ -64,7 +64,8 @@ those are called out explicitly below.
   and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
   which `find_references` does not take. Its cap is now 12,000 characters, and with the
   xref database the reply lists as many of the rows `limit` asks for as fit below it,
-  split between code and metadata as before. The Total line, the headings and the footer
+  split between code and metadata as before; for a menu item it leaves room for the menu
+  placements, so these are not cut either. The Total line, the headings and the footer
   count the rows in the reply, and the footer says the rest did not fit and how to ask for
   less (`limit`, `referencedFrom`, a narrower target). A cut that still happens elsewhere
   names those parameters.

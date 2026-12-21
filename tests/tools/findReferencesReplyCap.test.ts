@@ -9,6 +9,41 @@
  * none of which find_references takes.
  */
 import { describe, expect, it, vi } from 'vitest';
+const caps = vi.hoisted(() => ({ findReferences: 0 }));
+vi.mock('../../src/tools/responseCaps.js', async importOriginal => {
+  const real = await importOriginal<typeof import('../../src/tools/responseCaps.js')>();
+  return {
+    ...real,
+    // 0 = the real cap; a test sets another to see the reply follow it.
+    getCapForTool: (tool: string) =>
+      tool === 'find_references' && caps.findReferences ? caps.findReferences : real.getCapForTool(tool),
+  };
+});
+
+/** A menu item held by many menus, and a long list of menu extensions not read. */
+const menus = vi.hoisted(() => ({ placements: 0, notRead: 0 }));
+vi.mock('../../src/tools/readers/menuPlacement.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../src/tools/readers/menuPlacement.js')>()),
+  findMenuItemPlacements: async () => ({
+    filesRead: 400,
+    placements: Array.from({ length: menus.placements }, (_, i) => ({
+      container: 'menu-extension' as const,
+      name: `ContosoAccountsReceivableWorkspaceMenu${i}.ContosoExt`,
+      baseMenu: `ContosoAccountsReceivableWorkspaceMenu${i}`,
+      model: 'ContosoExt',
+      elementName: 'CustTable',
+      menuItemType: 'Display',
+      via: 'item' as const,
+      parentPath: ['ContosoCustomersSetupSubmenu', 'ContosoCustomerMastersSubmenu'],
+      parentResolved: true,
+    })),
+    notRead: Array.from({ length: menus.notRead }, (_, i) => ({
+      name: `ContosoProcurementAndSourcingMenu${i}.ContosoCore`,
+      model: 'ContosoCore',
+    })),
+  }),
+}));
+
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
 import { capToolResponse } from '../../src/tools/responseCaps';
 import type { BridgeClient } from '../../src/bridge/bridgeClient';
@@ -100,6 +135,39 @@ describe('find_references — reply cap', () => {
     expect(text).toMatch(/fit in this reply/);
     expect(text).toContain('referencedFrom');
     expect(text).not.toMatch(/Raise `limit`/);
+  });
+});
+
+describe('find_references — the reply budget comes from the cap', () => {
+  it('leaves room for the menu placements, so the cap cuts neither them nor the rows', async () => {
+    menus.placements = 25;
+    menus.notRead = 30;
+    try {
+      const text = await run({ targetName: 'CustTable', targetType: 'menu-item', limit: 1000 });
+      expect(text).not.toContain('Response truncated');
+      expect(text).toContain('## Placed in menus (25)');
+      expect(text).toContain('ContosoAccountsReceivableWorkspaceMenu24.ContosoExt');
+      expect(text).toContain('**Not read (30):**');
+      expect(text).toContain('fit in this reply');
+      const rows = codeRows(text) + metadataRows(text);
+      expect(text).toContain(`(showing ${rows})`);
+    } finally {
+      menus.placements = 0;
+      menus.notRead = 0;
+    }
+  });
+
+  it('follows a lower cap', async () => {
+    caps.findReferences = 6000;
+    try {
+      const text = await run({ targetName: 'CustTable', targetType: 'table' });
+      expect(text).not.toContain('Response truncated');
+      expect(text.length).toBeLessThanOrEqual(6000);
+      expect(codeRows(text) + metadataRows(text)).toBeLessThan(50);
+      expect(text).toContain('fit in this reply');
+    } finally {
+      caps.findReferences = 0;
+    }
   });
 });
 

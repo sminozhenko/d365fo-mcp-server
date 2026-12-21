@@ -45,8 +45,9 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   security_info:                    8000,
   // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
   // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
-  // own rows to stay under this (bridgeAdapter.ts FIND_REFERENCES_REPLY_BUDGET),
-  // so the cap is a backstop for the other paths (fallback with includeContext).
+  // own rows to stay under this (findReferencesTool reads it through
+  // getCapForTool), so the cap is a backstop for the other paths (fallback with
+  // includeContext, label where-used).
   find_references:                  12000,
   extension_info:                   6000,
   prepare:                          12000,
@@ -75,7 +76,8 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   default:                          5000,
 };
 
-function getCapForTool(toolName: string): number | 'uncapped' {
+/** The character cap applied to a tool's text reply, for a tool that sizes its own reply to fit. */
+export function getCapForTool(toolName: string): number | 'uncapped' {
   return TOOL_CAP_SIZES[toolName] ?? TOOL_CAP_SIZES['default'];
 }
 
