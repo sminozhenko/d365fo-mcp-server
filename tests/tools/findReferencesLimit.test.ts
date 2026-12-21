@@ -1,5 +1,5 @@
 /**
- * find_references — `limit` is a whole number from 1 to 1000, and the reply
+ * find_references — `limit` is a whole number, 1 or more, and the reply
  * counts the rows it lists.
  *
  * `limit` was any number. A negative one removed the cap: on the xref path the
@@ -60,26 +60,26 @@ const run = async (args: Record<string, unknown>, bridge = sampledBridge()) => {
 const rowLines = (text: string) => text.split('\n').filter(l => l.startsWith('- **') && /\[M\]/.test(l)).length;
 
 describe('find_references — limit is validated', () => {
-  for (const limit of [-10, -1, 0, 2.5, 1001]) {
+  for (const limit of [-10, -1, 0, 2.5]) {
     it(`refuses limit ${limit} before any lookup`, async () => {
       const { isError, text, bridge } = await run({ targetName: 'ContosoTable', targetType: 'table', limit });
       expect(isError).toBe(true);
       expect(text).toContain('`limit`');
-      expect(text).toContain('1 to 1000');
+      expect(text).toContain('a whole number, 1 or more');
       expect(text).not.toContain('"code"'); // not a raw zod issue dump
       expect(bridge.findReferences).not.toHaveBeenCalled();
     });
   }
 
-  it('takes the bounds themselves', async () => {
-    for (const limit of [1, 1000]) {
+  it('takes 1 and has no maximum, as before', async () => {
+    for (const limit of [1, 1000, 5000]) {
       const { isError } = await run({ targetName: 'ContosoTable', targetType: 'table', limit });
       expect(isError).toBeFalsy();
     }
   });
 
-  it('lists 1000 rows at most however the bridge answers', async () => {
-    const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 1000 });
+  it('lists every returned row when limit is larger', async () => {
+    const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 5000 });
     expect(rowLines(text)).toBe(500);
   });
 });
@@ -95,7 +95,7 @@ describe('find_references — the reply counts the rows it lists', () => {
   it('names the rows returned and the rows listed apart in the footer', async () => {
     const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 20 });
     expect(text).toContain('20 of the 500 rows returned are listed');
-    expect(text).toContain('Raise `limit` (up to 1000)');
+    expect(text).toContain('Raise `limit` (up to 500 here)');
     expect(text).not.toMatch(/Showing 20 of the 500/);
   });
 

@@ -25,9 +25,9 @@ import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlaceme
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
-/** The most references one reply lists: the bridge returns 500 rows each for code and for metadata. */
-export const MAX_LIMIT = 1000;
-const LIMIT_RANGE = `must be a whole number from 1 to ${MAX_LIMIT}`;
+// No maximum: a larger limit lists more where more rows exist (several declaring
+// types, the index fallback), and refusing it would break calls that worked.
+const LIMIT_RANGE = 'must be a whole number, 1 or more';
 
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
@@ -38,8 +38,8 @@ export const FindReferencesArgsSchema = z.object({
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
   // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
   // fractional one failed in SQLite, which the FTS fallback reported as no rows.
-  limit: z.number().int(LIMIT_RANGE).min(1, LIMIT_RANGE).max(MAX_LIMIT, LIMIT_RANGE).optional().default(50)
-    .describe(`Maximum results to return (1 to ${MAX_LIMIT})`),
+  limit: z.number().int(LIMIT_RANGE).min(1, LIMIT_RANGE).optional().default(50)
+    .describe('Maximum results to return (1 or more)'),
   // Default OFF: code-context snippets roughly quadruple the token cost of this tool.
   includeContext: z.boolean().optional().default(false).describe('Include code context around reference (opt-in to reduce token usage)'),
 }).refine(a => a.targetName || a.name, { message: "must have required property 'targetName'" });

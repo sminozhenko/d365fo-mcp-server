@@ -681,7 +681,7 @@ export async function tryBridgeReferences(
   // reference targets a distinct path, so there are no cross-candidate dupes.
   const targets = Array.isArray(target) ? target : [target];
   const label = displayName ?? targets[0];
-  // find_references validates `limit` (1 to 1000); this keeps a negative or
+  // find_references validates `limit` (a whole number, 1 or more); this keeps a negative or
   // fractional one from turning the row shares below into slice(0, -n).
   limit = Math.max(1, Math.floor(limit));
 
@@ -816,7 +816,7 @@ export async function tryBridgeReferences(
     }
 
     if (listed < refs.count) {
-      out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to 1000) to list more.\n`;
+      out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to ${refs.count} here) to list more.\n`;
     }
 
     return { status: 'ok', result: { content: [{ type: 'text', text: out }] } };
