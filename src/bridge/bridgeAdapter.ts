@@ -24,7 +24,6 @@
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
-import { structuredSize } from '../utils/structuredOutput.js';
 import type { BridgeAttempt } from './bridgeFailure.js';
 import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
@@ -69,6 +68,7 @@ import type {
 } from './bridgeTypes.js';
 import { xrefSourceLabel, isSqliteXref, type XrefSource } from '../xref/xrefSource.js';
 import { XREF_SQLITE_COUNT_CAP } from '../xref/sqliteXrefProvider.js';
+import { fitAnswer, labelCounts, labelFooter, targetFooter, xrefData, type Fit, type LabelCounts, type XrefRow } from './xrefAnswer.js';
 
 /** Standard MCP tool response shape */
 export interface ToolResult {
@@ -727,34 +727,34 @@ export async function tryBridgeReferences(
   // signal "error" so the caller falls back instead of trusting the 0.
   if (merged.length === 0) return errored ? { status: 'error' } : { status: 'empty' };
 
-  const allTotal = exact ? exactTotal : merged.length;
-  const returned = splitBySide(merged);
-  const kept = from === 'all' ? merged : returned[from];
-
   // Labels are referenced from every object type (tables, forms, EDTs, enums,
   // reports, menu items, security objects, …), mostly via declarative metadata
   // properties rather than X++ code — so they get a dedicated formatter that
   // groups by source object type and surfaces the referencing property.
   if (formatAs === 'label') {
-    const source = xrefSourceLabel(bridge);
-    const counts = labelCounts(returned, from, allTotal, capped || totalCapped);
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    const metadata = merged.filter(r => isMetadataSource(r.sourcePath)).length;
+    const counts = labelCounts({ code: merged.length - metadata, metadata }, from, exact ? exactTotal : merged.length, capped || totalCapped);
     if (kept.length === 0) {
-      const unseen = counts.partial
+      const unseen = counts.partialNote
         ? ` Only ${merged.length} of the label's ${counts.labelTotalText} references were returned, so there may be some.`
         : '';
       return { status: 'ok', result: { content: [{ type: 'text', text:
         `# References to label \`${label}\`\n\n**Total:** ${counts.totalLine}\n` +
-        `_Source: ${source}_\n\n` +
+        `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
         `${counts.leftOutNote}${unseen}\n` }] } };
     }
-    const answer = (rows: number, fit: Fit) => formatLabelReferences(kept, label, source, counts, rows, fit);
+    const answer = (rows: number, fit: Fit) => formatLabelReferences(kept, label, rows, xrefSourceLabel(bridge), counts, fit);
     return { status: 'ok', result: fitAnswer(answer, limit, kept.length, budget) };
   }
 
   {
-    const allMetadata = exact ? exactMetadata : returned.metadata.length;
+    const returnedMetadata = merged.filter(r => isMetadataSource(r.sourcePath)).length;
+    const allTotal = exact ? exactTotal : merged.length;
+    const allMetadata = exact ? exactMetadata : returnedMetadata;
     // referencedFrom: code and metadata are returned and counted separately, so
     // either side alone keeps an exact total and gets the whole of `limit`.
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
     const refs = { count: kept.length, references: kept };
     const total = from === 'all' ? allTotal : from === 'code' ? allTotal - allMetadata : allMetadata;
     const metadataTotal = from === 'code' ? 0 : allMetadata;
@@ -767,12 +767,13 @@ export async function tryBridgeReferences(
     // Code and metadata each get a share of the rows listed, so neither can crowd
     // the other out of the list — rows come back code first, and a response
     // trimmed to its first rows used to show code only.
-    const { code: codeRows, metadata: metadataRows } = splitBySide(kept);
-    const pickRows = (n: number): RowsBySide => {
+    const metadataRows = refs.references.filter(r => isMetadataSource(r.sourcePath));
+    const codeRows = refs.references.filter(r => !isMetadataSource(r.sourcePath));
+    const sharesOf = (n: number): [number, number] => {
       let code = Math.min(codeRows.length, Math.ceil(n / 2));
       const metadata = Math.min(metadataRows.length, n - code);
       code = Math.min(codeRows.length, n - metadata);
-      return { code: codeRows.slice(0, code), metadata: metadataRows.slice(0, metadata) };
+      return [code, metadata];
     };
     const more = capped || totalCapped;
 
@@ -793,16 +794,17 @@ export async function tryBridgeReferences(
       return `- **${referenceCaller(r)}**${loc}${module}${refType}\n`;
     };
 
-    // The reply that lists the `shown` rows. "showing", the headings and the footer count the
+    // The reply for `n` rows. "showing", the headings and the footer count the
     // rows listed in THIS text: "(showing 1000)" above a list of 5 read as three
     // row counts, and a reply cut by the response cap promised rows it never sent.
-    const render = (shown: RowsBySide, fit: Fit): string => {
-      const listed = shown.code.length + shown.metadata.length;
+    const render = (n: number, fit: Fit): string => {
+      const [codeShare, metadataShare] = sharesOf(n);
+      const listed = codeShare + metadataShare;
       let out = `# References to \`${label}\`\n\n`;
       out += `**Total:** ${total}${more ? '+' : ''} reference(s) found${listed < total || more ? ` (showing ${listed})` : ''}\n`;
       out += `_Source: ${xrefSourceLabel(bridge)} — ${from === 'code' ? 'X++ code references' : from === 'metadata' ? 'declarative metadata references' : 'X++ code and declarative metadata references'}_\n\n`;
       if (from !== 'all') {
-        out += `> ${notListedNote(`${leftOut}${plus}`, from)}\n\n`;
+        out += `> ${leftOut}${plus} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n\n`;
       }
       if (sampled && totalCapped) {
         out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata and counts up to ` +
@@ -838,147 +840,32 @@ export async function tryBridgeReferences(
 
       // Detailed references
       out += `## 📍 References\n\n`;
-      const groups: Array<[string, BridgeReferenceInfo[], BridgeReferenceInfo[], number]> = [
-        ['From declarative metadata', metadataRows, shown.metadata, metadataTotal],
-        ['From X++ code', codeRows, shown.code, total - metadataTotal],
+      const groups: Array<[string, BridgeReferenceInfo[], number, number]> = [
+        ['From declarative metadata', metadataRows, metadataShare, metadataTotal],
+        ['From X++ code', codeRows, codeShare, total - metadataTotal],
       ];
-      for (const [heading, allRows, rows, groupTotal] of groups) {
-        if (allRows.length === 0) continue;
-        out += `### ${heading} (${rows.length < groupTotal ? `${rows.length} of ${groupTotal}${plus}` : rows.length})\n\n`;
-        for (const r of rows) out += renderRow(r);
+      for (const [heading, rows, share, groupTotal] of groups) {
+        if (rows.length === 0) continue;
+        out += `### ${heading} (${share < groupTotal ? `${share} of ${groupTotal}${plus}` : share})\n\n`;
+        for (const r of rows.slice(0, share)) out += renderRow(r);
         out += `\n`;
       }
 
-      const howToSeeOthers = 'pass `referencedFrom` ("code" or "metadata") or narrow the target (`Owner.member`)';
-      // "50 of the 1000 rows returned" alone read as if 1000 were the `limit`.
-      const rowsReturned = `${refs.count} rows returned` +
-        (codeRows.length > 0 && metadataRows.length > 0 ? ` (${codeRows.length} from code, ${metadataRows.length} from metadata)` : '');
-      if (fit.fitted) {
-        out += `> ⚠️ ${listed} of the ${rowsReturned} fit in this reply. There is no paging: to see ` +
-          `others, ${howToSeeOthers}. A lower \`limit\` only shortens this list.\n`;
-      } else if (listed < refs.count) {
-        out += `> ⚠️ ${listed} of the ${rowsReturned} are listed. ` + (fit.max < refs.count
-          ? `${noMoreFit(fit, listed)}; to see others, ${howToSeeOthers}.\n`
-          : `Raise \`limit\` (up to ${refs.count} here) to list more.\n`);
-      }
+      out += targetFooter(listed, { code: codeRows.length, metadata: metadataRows.length }, fit);
       return out;
     };
 
     // The answer for `n` rows, as text and as data: both list the same rows.
     const answer = (n: number, fit: Fit): ToolResult => {
-      const shown = pickRows(n);
+      const [codeShare, metadataShare] = sharesOf(n);
+      const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
       return {
-        content: [{ type: 'text', text: render(shown, fit) }],
-        structuredContent: xrefData(label, [...shown.metadata, ...shown.code], from, { total, metadataTotal, lowerBound: more }),
+        content: [{ type: 'text', text: render(n, fit) }],
+        structuredContent: xrefData(label, shown.map(toXrefRow), from, { total, metadataTotal, lowerBound: more }),
       };
     };
-
     return { status: 'ok', result: fitAnswer(answer, limit, refs.count, budget) };
   }
-}
-
-/** Rows of an answer, told apart by where the reference is made. */
-interface RowsBySide {
-  code: BridgeReferenceInfo[];
-  metadata: BridgeReferenceInfo[];
-}
-
-function splitBySide(rows: BridgeReferenceInfo[]): RowsBySide {
-  return {
-    code: rows.filter(r => !isMetadataSource(r.sourcePath)),
-    metadata: rows.filter(r => isMetadataSource(r.sourcePath)),
-  };
-}
-
-/** What `referencedFrom` left out: `count` references from the other side. */
-function notListedNote(count: string, from: 'code' | 'metadata'): string {
-  return `${count} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).`;
-}
-
-interface XrefTotals {
-  total: number;
-  /** Undefined when the sides were not counted apart. */
-  metadataTotal?: number;
-  /** The totals were counted up to a cap: there are at least this many. */
-  lowerBound: boolean;
-}
-
-const sideTotal = (total: number | undefined) => (total === undefined ? {} : { total });
-
-/** structuredContent of an xref answer: the counts, and every row its text lists. */
-function xrefData(target: string, shown: BridgeReferenceInfo[], from: ReferencedFrom, t: XrefTotals): Record<string, unknown> {
-  const metadataListed = shown.filter(r => isMetadataSource(r.sourcePath)).length;
-  return {
-    source: 'xref',
-    target,
-    searched: true,
-    total: t.total,
-    ...(t.lowerBound ? { totalIsLowerBound: true } : {}),
-    // Every row the text lists, so `sections` can leave them out (withSections).
-    listed: shown.length,
-    bySide: [
-      ...(from === 'code' ? [] : [{ from: 'metadata', ...sideTotal(t.metadataTotal), listed: metadataListed }]),
-      ...(from === 'metadata' ? [] : [{
-        from: 'code', ...sideTotal(t.metadataTotal === undefined ? undefined : t.total - t.metadataTotal), listed: shown.length - metadataListed,
-      }]),
-    ],
-    references: shown.map(r => ({
-      from: isMetadataSource(r.sourcePath) ? 'metadata' : 'code',
-      caller: referenceCaller(r),
-      path: r.sourcePath,
-      ...(r.line > 0 ? { line: r.line } : {}),
-      ...(r.sourceModule ? { model: r.sourceModule } : {}),
-      ...(r.referenceType ? { referenceType: r.referenceType } : {}),
-    })),
-  };
-}
-
-/** How the rows of an answer relate to the reply size. */
-interface Fit {
-  /** Fewer rows are listed than `limit` asked for, because no more fit. */
-  fitted: boolean;
-  /** The most rows a reply can list, whatever `limit` says. */
-  max: number;
-}
-
-/**
- * The answer for `limit` of the `available` rows, or for as many as keep it within
- * `budget` (the characters the caller has for it: the find_references reply cap less what
- * it appends). Measured on the larger of the two forms a client may show the model, which
- * is structuredContent unless the list is very short: a row as data takes about twice the
- * characters.
- */
-function fitAnswer(answer: (rows: number, fit: Fit) => ToolResult, limit: number, available: number, budget: number): ToolResult {
-  const wanted = Math.min(limit, available);
-  if (budget === Number.POSITIVE_INFINITY) return answer(wanted, { fitted: false, max: available });
-  const fits = (r: ToolResult) =>
-    Math.max(r.content[0].text.length, structuredSize('find_references', r)) <= budget;
-  const mostUpTo = (top: number): number => {
-    let lo = 0;
-    let hi = top;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (fits(answer(mid, { fitted: true, max: mid }))) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
-  };
-  // The complete answer is tried first: it has no footer and can leave out Top Callers, so
-  // it can be shorter than one with a row fewer, and the search would miss it.
-  const complete = answer(available, { fitted: false, max: available });
-  const max = fits(complete) ? available : mostUpTo(available - 1);
-  if (wanted <= max) {
-    // Its footer is not the one the search measured, so it is measured itself.
-    const asRequested = wanted === available ? complete : answer(wanted, { fitted: false, max });
-    if (fits(asRequested)) return asRequested;
-  }
-  const rows = Math.min(max, wanted);
-  return answer(rows, { fitted: true, max: rows });
-}
-
-/** Footer advice when a reply cannot list every row, whatever `limit` says. */
-function noMoreFit(fit: Fit, listed: number): string {
-  return fit.max > listed ? `\`limit\` can list up to ${fit.max}, no more fit in a reply` : 'No more fit in a reply';
 }
 
 /** Which references find_references keeps: all, X++ code only, or declarative metadata only. */
@@ -1008,6 +895,18 @@ function referenceCaller(r: BridgeReferenceInfo): string {
   }
   if (r.callerClass) return r.callerMethod ? `${r.callerClass}.${r.callerMethod}` : r.callerClass;
   return r.sourcePath;
+}
+
+/** A reference as `structuredContent.references` carries it. */
+function toXrefRow(r: BridgeReferenceInfo): XrefRow {
+  return {
+    from: isMetadataSource(r.sourcePath) ? 'metadata' : 'code',
+    caller: referenceCaller(r),
+    path: r.sourcePath,
+    ...(r.line > 0 ? { line: r.line } : {}),
+    ...(r.sourceModule ? { model: r.sourceModule } : {}),
+    ...(r.referenceType ? { referenceType: r.referenceType } : {}),
+  };
 }
 
 // LABEL REFERENCES (formatting)
@@ -1094,62 +993,6 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
   return { type, objectName, detail };
 }
 
-/** The counts of a label lookup, as data and as the wording its answer uses. */
-interface LabelCounts {
-  from: ReferencedFrom;
-  /** Rows the lookup returned, before `referencedFrom`. */
-  returned: number;
-  /** Not every reference to the label came back, so the rows cover only part of them. */
-  partial: boolean;
-  /** Every reference to the label, whatever `referencedFrom` says: "1469", or "500+". */
-  labelTotalText: string;
-  /** The references asked for: "1469", "500+" or "at least 5". */
-  totalText: string;
-  /** The same as a sentence, with the range when only part of one side is known. */
-  totalLine: string;
-  /** What `referencedFrom` left out; undefined when it keeps both sides. */
-  leftOutNote?: string;
-  totals: XrefTotals;
-}
-
-/**
- * A label has one target path, so the bridge's metadataTotal (which tells the sides apart
- * by the shape of the TARGET path) is always 0 for it, and XREF_ROW_CAP bounds all its rows
- * together. The sides are told apart by the rows: exact when every reference came back,
- * otherwise only a lower bound.
- */
-function labelCounts(rows: RowsBySide, from: ReferencedFrom, labelTotal: number, lowerBound: boolean): LabelCounts {
-  const returned = rows.code.length + rows.metadata.length;
-  const partial = labelTotal > returned || lowerBound;
-  const labelTotalText = `${labelTotal}${lowerBound ? '+' : ''}`;
-  const common = { from, returned, partial, labelTotalText };
-  if (from === 'all') {
-    return {
-      ...common,
-      totalText: labelTotalText,
-      totalLine: `${labelTotalText} reference(s) found`,
-      totals: { total: labelTotal, metadataTotal: partial ? undefined : rows.metadata.length, lowerBound },
-    };
-  }
-
-  const kept = rows[from].length;
-  const others = returned - kept;
-  const totals = { total: kept, metadataTotal: from === 'metadata' ? kept : 0, lowerBound: partial };
-  if (!partial) {
-    return { ...common, totalText: `${kept}`, totalLine: `${kept} reference(s) found`, leftOutNote: notListedNote(`${others}`, from), totals };
-  }
-  // Each side has at least its returned rows and, when the label's total is exact, at most
-  // all but the rows of the other. "At least 5", not "5+", which reads as rows held back.
-  const atMost = lowerBound ? '' : `, at most ${labelTotal - others}`;
-  return {
-    ...common,
-    totalText: `at least ${kept}`,
-    totalLine: `at least ${kept} reference(s) found (${kept} in the ${returned} rows returned${atMost})`,
-    leftOutNote: notListedNote(lowerBound ? `At least ${others}` : `Between ${others} and ${labelTotal - kept}`, from),
-    totals,
-  };
-}
-
 /**
  * Format label where-used results, grouped by source object type. Unlike the
  * default (caller/method-oriented) formatter, this makes the object-type spread
@@ -1157,40 +1000,39 @@ function labelCounts(rows: RowsBySide, from: ReferencedFrom, labelTotal: number,
  * captions, field/EDT labels, menu-item captions, …) than from X++ code.
  */
 function formatLabelReferences(
-  references: BridgeReferenceInfo[], label: string, source: string, counts: LabelCounts, rows: number, fit: Fit,
+  references: BridgeReferenceInfo[], label: string, limit: number, source: string, counts: LabelCounts, fit: Fit,
 ): ToolResult {
-  const { from } = counts;
-  type LabelRefRow = ParsedLabelSource & { ref: BridgeReferenceInfo };
-  const parsed: LabelRefRow[] = references.map(ref => ({ ...parseLabelSource(ref.sourcePath), ref }));
+  type LabelRefRow = ParsedLabelSource & { module?: string; line: number; data: XrefRow };
+  const parsed: LabelRefRow[] = references.map(r => ({
+    ...parseLabelSource(r.sourcePath),
+    module: r.sourceModule,
+    line: r.line,
+    data: toXrefRow(r),
+  }));
 
   let out = `# References to label \`${label}\`\n\n`;
   out += `**Total:** ${counts.totalLine}\n`;
   out += counts.leftOutNote
     ? `_Source: ${source}_\n\n> ${counts.leftOutNote}\n\n`
     : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
-
-  if (counts.partial) {
-    out += `> ℹ️ The lookup returned ${counts.returned} of the label's ${counts.labelTotalText} references` +
-      `${from === 'all' ? '' : `, from code and metadata together, before the ${from}-only filter`}: ` +
-      `the counts by type and the rows below cover only those.\n\n`;
-  }
+  if (counts.partialNote) out += `> ${counts.partialNote}\n\n`;
 
   // Summary: count by source object type (most-referenced first). This counts
-  // ALL rows returned, whereas the detail section below is capped at `rows` — so
+  // ALL rows returned, whereas the detail section below is capped at `limit` — so
   // each truncated group carries a "showing X of Y" marker to keep the two
   // sections reconcilable.
   const byType = new Map<string, number>();
   for (const p of parsed) byType.set(p.type, (byType.get(p.type) || 0) + 1);
-  out += `## 📊 By source object type${counts.partial ? ' (in the rows returned)' : ''}\n\n`;
+  out += `## 📊 By source object type${counts.partialNote ? ' (in the rows returned)' : ''}\n\n`;
   for (const [type, count] of [...byType.entries()].sort((a, b) => b[1] - a[1])) {
     out += `- **${type}**: ${count} reference(s)\n`;
   }
   out += `\n`;
 
-  // Detail: grouped by type, capped at `rows` in all
+  // Detail: grouped by type, capped at `limit` total rows
   out += `## 📍 References\n\n`;
-  const visible = parsed.slice(0, rows);
-  const shown: BridgeReferenceInfo[] = [];
+  const visible = parsed.slice(0, limit);
+  const shown: XrefRow[] = [];
   const groups = new Map<string, LabelRefRow[]>();
   for (const p of visible) {
     const bucket = groups.get(p.type) ?? [];
@@ -1204,29 +1046,18 @@ function formatLabelReferences(
     const heading = refs.length < total ? `${refs.length} of ${total}` : `${refs.length}`;
     out += `### ${type} (${heading})\n\n`;
     for (const r of refs) {
-      shown.push(r.ref);
-      const loc = r.ref.line > 0 ? `:${r.ref.line}` : '';
-      const mod = r.ref.sourceModule ? ` [${r.ref.sourceModule}]` : '';
+      shown.push(r.data);
+      const loc = r.line > 0 ? `:${r.line}` : '';
+      const mod = r.module ? ` [${r.module}]` : '';
       const det = r.detail ? ` › ${r.detail}` : '';
       out += `- **${r.objectName}**${det}${loc}${mod}\n`;
     }
     out += `\n`;
   }
 
-  const oneSide = from === 'all' ? 'pass `referencedFrom` ("code" or "metadata") to list one side only' : '';
-  if (fit.fitted) {
-    out += `> ⚠️ ${rows} of the ${references.length} rows returned fit in this reply. There is no paging` +
-      `${oneSide ? `: ${oneSide}` : ''}.\n`;
-  } else if (rows < references.length) {
-    out += `> ⚠️ Showing first ${rows} of ${counts.totalText} references. ` + (fit.max < references.length
-      ? `${noMoreFit(fit, rows)}${oneSide ? `; ${oneSide}` : ''}.\n`
-      : 'Raise `limit` to see more.\n');
-  }
+  out += labelFooter(limit, references.length, counts, fit);
 
-  return {
-    content: [{ type: 'text', text: out }],
-    structuredContent: xrefData(label, shown, from, counts.totals),
-  };
+  return { content: [{ type: 'text', text: out }], structuredContent: xrefData(label, shown, counts.from, counts.totals) };
 }
 
 // SEARCH
