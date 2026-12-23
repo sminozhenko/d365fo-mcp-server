@@ -378,8 +378,8 @@ those are called out explicitly below.
   LinkType left out for the default Delayed), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
   structure, strip ActionPane wiring, known sub-pattern pitfalls).
 
-- **`build_d365fo_project`, `run_bp_check` and `find_references` return
-  `structuredContent`.** A client or script had to scrape the verdict, the counts and
+- **`build_d365fo_project`, `run_bp_check` and `find_references` publish an `outputSchema` and
+  return `structuredContent`.** A client or script had to scrape the verdict, the counts and
   the findings out of the text. Every result of the three tools now carries `ok` and
   `summary`. A finished build adds `status`, `model`, `errors`, `warnings` (new ones, when the
   model has a warning baseline) and `diagnostics`. A BP check adds `model`, `checked`,

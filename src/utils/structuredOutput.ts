@@ -193,15 +193,16 @@ export function answerSections(text: string, skipRows = false): AnswerSection[] 
  * of the text (`listed` gives the count of the data), and with a cut notice that no longer
  * claims rows are missing.
  */
-function forCompleteRows(s: AnswerSection): AnswerSection[] {
+function forCompleteRows(s: AnswerSection): AnswerSection {
   if ('note' in s) {
     const cutAt = /^✂️ Response truncated at (\d+) chars/.exec(s.note)?.[1];
-    return [cutAt === undefined ? s : {
+    if (cutAt === undefined) return s;
+    return {
       note: `✂️ The text of this reply was cut at ${cutAt} chars. \`references\` holds every row listed; ` +
         'what follows the rows in the text may be missing here.',
-    }];
+    };
   }
-  return [{ ...s, lines: s.lines.filter(l => !l.startsWith('**Showing:**')) }];
+  return { ...s, lines: s.lines.filter(l => !l.startsWith('**Showing:**')) };
 }
 
 /**
@@ -252,7 +253,7 @@ export function withSections(toolName: string, result: any): any {
   const sc = result.structuredContent;
   const rows = Array.isArray(sc.references) ? sc.references.length : 0;
   const rowsAreData = rows > 0 && sc.listed === rows;
-  const sections = rowsAreData ? answerSections(text, true).flatMap(forCompleteRows) : answerSections(text);
+  const sections = rowsAreData ? answerSections(text, true).map(forCompleteRows) : answerSections(text);
   return {
     ...result,
     structuredContent: { ...sc, sections: rowsAreData && sc.source === 'xref' ? withoutRepeats(sections, sc) : sections },
