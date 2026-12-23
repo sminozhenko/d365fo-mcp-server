@@ -13,7 +13,9 @@
  * shape, pick the tools withStructuredContent applies to, and are what the tests check
  * results against. Every result of these tools passes through withStructuredContent, which
  * always adds `ok` and `summary`; the tool adds the rest on its main paths. Lists are bounded
- * here: structuredContent is not cut by the response cap that bounds the text.
+ * here, because structuredContent is not cut by the response cap that bounds the text; the
+ * exception is find_references on the xref route, whose list is the rows of its text, which
+ * that route already sizes to the cap.
  *
  * The schemas name the fields a caller acts on. The tools return a few more (mode,
  * durationSec, kind, column, elementType, model, referenceType).
@@ -76,6 +78,18 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       total: INT,
       totalIsLowerBound: BOOL,
       source: STR,
+      listed: INT,
+      bySide: {
+        type: 'array',
+        items: { type: 'object', properties: { from: STR, total: INT, listed: INT } },
+      },
+      sections: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { title: STR, lines: { type: 'array', items: STR }, note: STR, rowsIn: STR },
+        },
+      },
       references: {
         type: 'array',
         items: {
@@ -114,6 +128,96 @@ export function referencesHeaderFacts(text: string): { searched?: boolean; total
   return facts;
 }
 
+/** Tools whose structuredContent carries the text answer as `sections` (see withSections). */
+const SECTIONS_IN_STRUCTURED = new Set(['find_references']);
+
+/** One part of the text answer: a note (`> ` lines), or lines under an optional heading. */
+export type AnswerSection =
+  | { note: string }
+  | { title?: string; lines: string[] }
+  /** The rows block, left out because the named field holds every row of it. */
+  | { title: string; rowsIn: string };
+
+/**
+ * Split a markdown answer on its own structure: a `# ` / `## ` heading or a `---` rule
+ * starts a section, and a run of `> ` lines is a note. Lines are kept as written; blank
+ * lines are dropped outside code blocks. A code block is copied whole, so X++ in it is
+ * never read as a heading or a note. With `rowsIn`, the `## 📍` section gives that field
+ * name instead of its lines.
+ */
+export function answerSections(text: string, rowsIn?: string): AnswerSection[] {
+  const out: AnswerSection[] = [];
+  const src = text.split('\n');
+  let open: { title?: string; lines: string[] } | null = null;
+  let inRows = false;
+  const add = (line: string) => {
+    if (inRows) return;
+    if (!open) out.push(open = { lines: [] });
+    open.lines.push(line);
+  };
+  for (let i = 0; i < src.length; i++) {
+    const line = src[i];
+    if (line.startsWith('```')) {
+      // A block the response cap cut has no end: its lines are then read one by one, so
+      // the cut notice after them is still a note.
+      const end = src.findIndex((l, k) => k > i && l.startsWith('```'));
+      if (end > 0) {
+        for (; i < end; i++) add(src[i]);
+        add(src[end]);
+        continue;
+      }
+    }
+    const heading = /^##? (.*)$/.exec(line);
+    if (heading) {
+      inRows = rowsIn !== undefined && heading[1].startsWith('📍');
+      if (inRows) {
+        out.push({ title: heading[1], rowsIn: rowsIn! });
+        open = null;
+      } else {
+        out.push(open = { title: heading[1], lines: [] });
+      }
+    } else if (/^---\s*$/.test(line)) {
+      inRows = false;
+      open = null;
+    } else if (/^>( |$)/.test(line)) {
+      const note = [line.replace(/^> ?/, '')];
+      while (i + 1 < src.length && /^>( |$)/.test(src[i + 1])) note.push(src[++i].replace(/^> ?/, ''));
+      out.push({ note: note.join('\n') });
+      inRows = false;
+      open = null;
+    } else if (line.trim()) {
+      add(line);
+    }
+  }
+  return out;
+}
+
+/**
+ * Put the final text answer into structuredContent as `sections`. Some clients (Claude
+ * Code among them) give the model structuredContent INSTEAD of the text when a result has
+ * both, so everything the text says (the cut and sample notes, the advice, the notes the
+ * handler appends) must be in the structured part as well.
+ *
+ * Rows are not sent twice: when `references` holds every row the text lists (`listed`),
+ * the rows section only names that field. Otherwise, as when the answer has no rows as
+ * data or carries fewer of them than the text lists, the rows stay in their section. Run
+ * on the result as returned, after the cap and every appended note.
+ */
+export function withSections(toolName: string, result: any): any {
+  if (!SECTIONS_IN_STRUCTURED.has(toolName) || !result?.structuredContent || typeof result.structuredContent !== 'object') {
+    return result;
+  }
+  const text = result.content?.find((c: any) => c?.type === 'text')?.text;
+  if (typeof text !== 'string') return result;
+  const sc = result.structuredContent;
+  const rows = Array.isArray(sc.references) ? sc.references.length : 0;
+  const rowsAreData = rows > 0 && sc.listed === rows;
+  return {
+    ...result,
+    structuredContent: { ...sc, sections: answerSections(text, rowsAreData ? 'references' : undefined) },
+  };
+}
+
 /**
  * Add `ok` and `summary` to a result of a tool with an output schema, keeping whatever
  * structuredContent the tool set. Results of other tools pass through unchanged.
@@ -128,4 +232,9 @@ export function withStructuredContent(toolName: string, result: any): any {
     ...result,
     structuredContent: { ok: result.isError !== true, summary: firstLine(result), ...derived, ...own },
   };
+}
+
+/** Characters the structuredContent of a result takes once it is complete. */
+export function structuredSize(toolName: string, result: any): number {
+  return JSON.stringify(withSections(toolName, withStructuredContent(toolName, result)).structuredContent ?? null).length;
 }

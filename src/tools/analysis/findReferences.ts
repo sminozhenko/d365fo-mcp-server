@@ -4,7 +4,7 @@
  * Critical for understanding impact before making changes
  */
 
-import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { answerSections, STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -485,7 +485,9 @@ export async function findReferencesTool(
   // The xref reply is sized to the reply cap, less room for the placements, so
   // the cap cuts neither.
   const cap = getCapForTool('find_references');
-  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - (placements?.text.length ?? 0);
+  // The room is taken as `sections`, the larger form of the placements.
+  const placementsSize = placements ? JSON.stringify(answerSections(placements.text)).length : 0;
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize;
   const result: any = await findReferencesCore(request, context, mode, budget);
   if (!placements) return result;
   const first = result?.content?.[0];
@@ -540,7 +542,7 @@ async function findReferencesCore(
     // declarative metadata (captions, field/EDT labels), not X++ code.
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom);
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget);
       if (outcome.status === 'ok') return outcome.result;
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
@@ -953,12 +955,14 @@ async function findReferencesCore(
       ],
       structuredContent: {
         source: 'index-scan',
+        listed: limitedReferences.length,
         references: limitedReferences.slice(0, STRUCTURED_LIST_CAP).map(r => ({
           file: r.file,
           model: r.model,
           ...(r.line ? { line: r.line } : {}),
           ...(r.caller ? { caller: r.caller } : {}),
           referenceType: r.referenceType,
+          ...(includeContext && r.context ? { context: r.context } : {}),
         })),
       },
     };

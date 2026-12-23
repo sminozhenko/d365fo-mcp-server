@@ -378,8 +378,8 @@ those are called out explicitly below.
   LinkType left out for the default Delayed), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
   structure, strip ActionPane wiring, known sub-pattern pitfalls).
 
-- **`build_d365fo_project`, `run_bp_check` and `find_references` publish an `outputSchema` and
-  return `structuredContent`.** A client or script had to scrape the verdict, the counts and
+- **`build_d365fo_project`, `run_bp_check` and `find_references` return
+  `structuredContent`.** A client or script had to scrape the verdict, the counts and
   the findings out of the text. Every result of the three tools now carries `ok` and
   `summary`. A finished build adds `status`, `model`, `errors`, `warnings` (new ones, when the
   model has a warning baseline) and `diagnostics`. A BP check adds `model`, `checked`,
@@ -619,13 +619,36 @@ those are called out explicitly below.
   and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
   the reply stopped after about 34 rows while the Total line still said "(showing 50)",
   and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
-  which `find_references` does not take. Its cap is now 12,000 characters, and with the
+  which `find_references` does not take. Its cap is now 16,000 characters, and with the
   xref database the reply lists as many of the rows `limit` asks for as fit below it,
   split between code and metadata as before; for a menu item it leaves room for the menu
   placements, so these are not cut either. The Total line, the headings and the footer
   count the rows in the reply, and the footer says the rest did not fit and how to reach
   them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
   elsewhere names the parameters that ask for less.
+- **`find_references` gives clients that read only its `structuredContent` the whole
+  answer.** Some MCP clients, Claude Code among them, hand the model the
+  `structuredContent` instead of the text when a result has both. From that part an agent
+  got the total and up to 100 rows, but not "(showing N)", the sample and cut notes, the
+  footer or the advice, so a cut list looked complete; a label lookup, whose rows are in
+  the text only, came back as a bare count. `structuredContent` now carries `sections`,
+  the final answer split into headed lines and notes, including the notes the server
+  appends to it. When `references` holds every row the text lists, the rows section only
+  names that field (`rowsIn`), so the rows are not sent twice; otherwise the rows stay in
+  their section. New counts: `listed` (rows in the answer) and, with the xref database,
+  `bySide` (total and listed rows from metadata and from code); each xref row says which
+  side it is `from`. With the xref database `references` lists every row of the text
+  rather than the first 100, and the number of rows is now sized so that
+  `structuredContent`, about twice as long as the text for the same rows, fits the
+  16,000-character reply cap: the default 50 rows fit, a large `limit` lists fewer,
+  and the footer names the most rows `limit` can list. A label lookup gives the same
+  fields and is sized the same way.
+- **`find_references` on a much-used label reports the real total.** The xref lookup
+  returns at most 500 rows for a label, with the exact count beside them. A label lookup
+  ignored that count and gave the number of rows returned as the total. It now gives the
+  exact count and says when the rows and the counts by type cover only the rows returned.
+  With `referencedFrom` the count is then marked as a lower bound (`5+`) and the other side
+  is given as a range, because the lookup does not count the two sides of a label apart.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the

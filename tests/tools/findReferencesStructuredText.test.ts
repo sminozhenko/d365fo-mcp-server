@@ -1,0 +1,251 @@
+/**
+ * find_references — structuredContent carries everything the text says.
+ *
+ * Some MCP clients (Claude Code among them) give the model structuredContent INSTEAD of
+ * the text when a result has both. With only ok/summary/total and up to 100 rows there,
+ * an agent got no "(showing N)", no cut or sample notes and no advice, so a cut list
+ * looked complete; a label lookup, whose rows live only in the text, came back as a
+ * count. structuredContent.sections now carries the final answer, with the rows left out
+ * when they are in `references`.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { clearAllInFlight, clearDedupCache } from '../../src/utils/callDedup';
+import { answerSections, withSections, withStructuredContent } from '../../src/utils/structuredOutput';
+
+/** What the mocked find_references returns next. */
+const next = vi.hoisted(() => ({ result: undefined as any }));
+
+vi.mock('../../src/tools/analysis/findReferences', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../src/tools/analysis/findReferences')>()),
+  findReferencesTool: vi.fn(async () => structuredClone(next.result)),
+}));
+
+type CallHandler = (request: any, extra: any) => Promise<any>;
+
+async function buildHandler(): Promise<CallHandler> {
+  const { registerToolHandler } = await import('../../src/tools/toolHandler');
+  let handler: CallHandler | undefined;
+  const server: any = {
+    setRequestHandler(schema: unknown, h: CallHandler) {
+      if (schema === CallToolRequestSchema) handler = h;
+    },
+    async sendLoggingMessage() {},
+  };
+  registerToolHandler(server, { symbolIndex: {} } as any);
+  if (!handler) throw new Error('CallTool handler was not registered');
+  return handler;
+}
+
+const call = (handler: CallHandler, targetName = 'CustTable') =>
+  handler({ params: { name: 'find_references', arguments: { targetName, targetType: 'table' } } }, {});
+
+const row = (i: number) => `- **ContosoLedgerJournalPostingController${i}.validate**:${100 + i} [ContosoExt] (call)`;
+
+/** An xref-shaped answer: header, notes, summary, rows block, footer. */
+function xrefAnswer(rows: number, listed = rows) {
+  const text = [
+    '# References to `CustTable`',
+    '',
+    `**Total:** 21679 reference(s) found (showing ${rows})`,
+    '_Source: C# bridge (DYNAMICSXREFDB) — X++ code references_',
+    '',
+    '> ℹ️ The bridge returns up to 500 rows per lookup for code and for metadata: the totals are exact, the rows below are a sample.',
+    '',
+    '## 📊 Summary by Type',
+    '',
+    '- **call**: 500 reference(s)',
+    '',
+    '## 📍 References',
+    '',
+    `### From X++ code (${rows} of 21679)`,
+    '',
+    ...Array.from({ length: rows }, (_, i) => row(i)),
+    '',
+    `> ⚠️ ${rows} of the 500 rows returned fit in this reply. There is no paging.`,
+    '',
+  ].join('\n');
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: {
+      source: 'xref',
+      listed,
+      references: Array.from({ length: Math.min(rows, listed) }, (_, i) => ({
+        caller: `ContosoLedgerJournalPostingController${i}.validate`,
+        path: `/Classes/C${i}`,
+        line: 100 + i,
+      })),
+    },
+  };
+}
+
+beforeEach(() => {
+  clearAllInFlight();
+  clearDedupCache();
+});
+
+/** Everything the sections say, for "is it in there" checks. */
+const said = (sc: any): string =>
+  sc.sections.map((s: any) => [s.title, s.note, ...(s.lines ?? [])].filter(Boolean).join('\n')).join('\n');
+
+describe('answerSections', () => {
+  it('splits headings, lines and notes, and names the field that holds the rows', () => {
+    expect(answerSections(xrefAnswer(3).content[0].text, 'references')).toEqual([
+      {
+        title: 'References to `CustTable`',
+        lines: [
+          '**Total:** 21679 reference(s) found (showing 3)',
+          '_Source: C# bridge (DYNAMICSXREFDB) — X++ code references_',
+        ],
+      },
+      {
+        note: 'ℹ️ The bridge returns up to 500 rows per lookup for code and for metadata: the totals are exact, the rows below are a sample.',
+      },
+      { title: '📊 Summary by Type', lines: ['- **call**: 500 reference(s)'] },
+      { title: '📍 References', rowsIn: 'references' },
+      { note: '⚠️ 3 of the 500 rows returned fit in this reply. There is no paging.' },
+    ]);
+  });
+
+  it('keeps what follows the rows block after a rule', () => {
+    expect(
+      answerSections('## 📍 All References\n\n### call in `A.xml`\n\n---\n\nmismatch\n## Next\nkept', 'references'),
+    ).toEqual([
+      { title: '📍 All References', rowsIn: 'references' },
+      { lines: ['mismatch'] },
+      { title: 'Next', lines: ['kept'] },
+    ]);
+  });
+
+  it('does not read X++ in a code block as a heading or a note', () => {
+    const block = ['```xpp', '## not a heading', '', '> not a note', '---', '```'];
+    expect(answerSections(['## Context', ...block].join('\n'))).toEqual([{ title: 'Context', lines: block }]);
+  });
+
+  it('still finds the cut notice after a code block the cap cut open', () => {
+    expect(answerSections('## 📍 All References\n```xpp\nint i;\n\n> ✂️ Response truncated', 'references')).toEqual([
+      { title: '📍 All References', rowsIn: 'references' },
+      { note: '✂️ Response truncated' },
+    ]);
+  });
+});
+
+describe('find_references through the dispatcher — structuredContent.sections', () => {
+  it('carries the notes and counts, and leaves the rows to `references`', async () => {
+    next.result = xrefAnswer(40);
+    const result = await call(await buildHandler());
+    const sc = result.structuredContent;
+    expect(sc.references).toHaveLength(40);
+    expect(said(sc)).toContain('(showing 40)');
+    expect(said(sc)).toContain('the rows below are a sample');
+    expect(said(sc)).toContain('40 of the 500 rows returned fit in this reply');
+    expect(said(sc)).not.toContain(row(0));
+    // The text a client reads when it does not read structuredContent is untouched.
+    expect(result.content[0].text).toContain(row(39));
+  });
+
+  it('keeps the rows when `references` holds fewer than the text lists', async () => {
+    next.result = xrefAnswer(40);
+    next.result.structuredContent.references = next.result.structuredContent.references.slice(0, 10);
+    const result = await call(await buildHandler());
+    expect(said(result.structuredContent)).toContain(row(39));
+  });
+
+  it('keeps the rows when the answer has none as data (a label lookup)', async () => {
+    const text =
+      '# References to label `@SYS7149`\n\n**Total:** 223 reference(s) found\n\n## Forms (2)\n- ContosoForm1\n- ContosoForm2\n';
+    next.result = { content: [{ type: 'text', text }] };
+    const sc = (await call(await buildHandler(), '@SYS7149')).structuredContent;
+    expect(sc.total).toBe(223);
+    expect(sc.sections[1]).toEqual({ title: 'Forms (2)', lines: ['- ContosoForm1', '- ContosoForm2'] });
+  });
+
+  it('carries the cut notice when the response cap cuts the text', async () => {
+    next.result = { content: [{ type: 'text', text: `# References to \`CustTable\`\n\n${'x'.repeat(30_000)}\n` }] };
+    const result = await call(await buildHandler());
+    expect(result.content[0].text).toContain('Response truncated');
+    expect(result.structuredContent.sections.some((s: any) => s.note?.includes('Response truncated'))).toBe(true);
+  });
+
+  it('carries the note the dispatcher appends to a repeated call', async () => {
+    next.result = xrefAnswer(5);
+    const handler = await buildHandler();
+    await call(handler);
+    const again = await call(handler);
+    expect(again.content[0].text).toContain('Duplicate call');
+    expect(again.structuredContent.sections.at(-1).note).toContain('Duplicate call');
+    expect(said(again.structuredContent)).not.toContain(row(0));
+  });
+});
+
+describe('find_references on the xref route — nothing but the rows is left out', () => {
+  it('keeps every line of the text that is not a row', async () => {
+    vi.resetModules();
+    const { findReferencesTool } = await vi.importActual<typeof import('../../src/tools/analysis/findReferences')>(
+      '../../src/tools/analysis/findReferences',
+    );
+    const code = Array.from({ length: 500 }, (_, i) => ({
+      sourcePath: `/Classes/ContosoLedgerJournalPostingController${i}/Methods/validateAndPostVoucher${i}`,
+      sourceModule: 'ApplicationSuite',
+      line: 1000 + i,
+      column: 9,
+      referenceType: 'field-access',
+      callerClass: `ContosoLedgerJournalPostingController${i}`,
+      callerMethod: `validateAndPostVoucher${i}`,
+    }));
+    const metadata = Array.from({ length: 500 }, (_, i) => ({
+      sourcePath: `Form/ContosoCustomerCollectionsWorkspace${i}/FormDataSourceRoot/CustTable?Table`,
+      sourceModule: 'ApplicationSuite',
+      line: 0,
+      column: 0,
+      referenceType: 'type-reference',
+      callerClass: `ContosoCustomerCollectionsWorkspace${i}`,
+    }));
+    const bridge = {
+      isReady: true,
+      metadataAvailable: true,
+      xrefAvailable: true,
+      findReferences: vi.fn(async () => ({
+        count: 1000,
+        total: 56403,
+        metadataTotal: 34724,
+        references: [...code, ...metadata],
+      })),
+    };
+    const emptyIndex = { getReadDb: () => ({ prepare: () => ({ all: () => [], get: () => undefined }) }) };
+    const raw = await findReferencesTool(
+      {
+        method: 'tools/call',
+        params: { name: 'find_references', arguments: { targetName: 'CustTable', targetType: 'table', limit: 1000 } },
+      } as any,
+      { symbolIndex: emptyIndex, bridge } as any,
+    );
+    const result = withSections('find_references', withStructuredContent('find_references', raw));
+    const text: string = result.content[0].text;
+    const sc = result.structuredContent;
+    const isRow = (l: string) => l.startsWith('- **') && /\[ApplicationSuite\]/.test(l);
+
+    expect(sc.references).toHaveLength(text.split('\n').filter(isRow).length);
+    // The rows are sized on this form, the larger one: it stays under the reply cap,
+    // and one more row or two would not.
+    const size = JSON.stringify(sc).length;
+    expect(size).toBeLessThanOrEqual(16_000);
+    expect(size).toBeGreaterThan(15_000);
+    expect(text.length).toBeLessThan(size);
+    const kept = said(sc);
+    const plain = (l: string) => l.replace(/^(##? |> )/, '');
+    const missing = text
+      .split('\n')
+      .filter(l => l.trim() && !isRow(l) && !l.startsWith('### ') && !kept.includes(plain(l)));
+    expect(missing).toEqual([]);
+    expect(kept).toContain('fit in this reply');
+
+    // The counts of the `### ` headings, and the side of each row, as data.
+    const side = (from: string) => sc.references.filter((r: any) => r.from === from).length;
+    expect(sc.listed).toBe(sc.references.length);
+    expect(sc.bySide).toEqual([
+      { from: 'metadata', total: 34724, listed: side('metadata') },
+      { from: 'code', total: 21679, listed: side('code') },
+    ]);
+  });
+});

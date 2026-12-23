@@ -105,12 +105,16 @@ describe('find_references — reply cap', () => {
     expect(text).not.toContain('Response truncated');
     expect(codeRows(text) + metadataRows(text)).toBe(50);
     expect(text).toContain('(showing 50)');
+    // `limit` can add only a few rows: the advice names that number, not all the rows returned.
+    const most = Number(/`limit` can list up to (\d+), no more fit in a reply/.exec(text)?.[1]);
+    const large = await run({ targetName: 'CustTable', targetType: 'table', limit: 1000 });
+    expect(Math.abs(codeRows(large) + metadataRows(large) - most)).toBeLessThanOrEqual(1);
   });
 
   it('is never cut by the cap, however large the limit', async () => {
     const text = await run({ targetName: 'CustTable', targetType: 'table', limit: 1000 });
     expect(text).not.toContain('Response truncated');
-    expect(text.length).toBeLessThanOrEqual(12_000);
+    expect(text.length).toBeLessThanOrEqual(16_000);
   });
 
   it('counts only the rows it sends: Total line, headings and rows agree', async () => {

@@ -100,7 +100,10 @@ describe('find_references — the reply counts the rows it lists', () => {
   it('names the rows returned and the rows listed apart in the footer', async () => {
     const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 20 });
     expect(text).toContain('20 of the 500 rows returned are listed');
-    expect(text).toContain('Raise `limit` (up to 500 here)');
+    // Not "up to 500": the reply cap stops the list long before that.
+    const most = Number(/`limit` can list up to (\d+), no more fit in a reply/.exec(text)?.[1]);
+    expect(most).toBeGreaterThan(5);
+    expect(most).toBeLessThan(500);
     expect(text).not.toMatch(/Showing 20 of the 500/);
   });
 
