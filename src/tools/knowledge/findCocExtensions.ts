@@ -61,18 +61,6 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
          WHERE base_object_name = ? AND extension_type = 'class-extension'
          ORDER BY model, extension_name`
       ).all(className) as any[];
-      // Base object not in symbols under any casing, so it could not be
-      // canonicalized above and a mis-cased argument would miss. Same bounded
-      // nocase re-probe resolveReferences uses: extension_metadata is small
-      // (single-digit thousands of rows), unlike symbols.
-      if (extensionRows.length === 0 && !canonical) {
-        extensionRows = rdb.prepare(
-          `SELECT extension_name, model, base_object_name, coc_methods, added_methods, event_subscriptions
-           FROM extension_metadata
-           WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'
-           ORDER BY model, extension_name`
-        ).all(args.className) as any[];
-      }
     } catch {
       // extension_metadata table may not exist yet
     }

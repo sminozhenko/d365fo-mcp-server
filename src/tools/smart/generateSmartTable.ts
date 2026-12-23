@@ -1596,7 +1596,7 @@ export function resolveBestEdt(fieldName: string, db: any, ctx?: EdtResolutionCo
     const acceptFuzzy = !isGenericFieldWord(fieldName);
 
     const candidates = db.prepare(
-      `SELECT edt_name, model FROM edt_metadata WHERE edt_name LIKE ? COLLATE NOCASE ORDER BY LENGTH(edt_name) ASC LIMIT 30`
+      `SELECT edt_name, model FROM edt_metadata WHERE edt_name LIKE ? ORDER BY LENGTH(edt_name) ASC LIMIT 30`
     ).all(`%${fieldName}%`) as Array<{ edt_name: string; model?: string }>;
     let best = '';
     let bestConf = 0;
