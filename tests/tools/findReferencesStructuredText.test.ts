@@ -3,8 +3,8 @@
  *
  * Some MCP clients (Claude Code among them) give the model structuredContent INSTEAD of
  * the text when a result has both. With only ok/summary/total and up to 100 rows there,
- * an agent got no "(showing N)", no cut or sample notes and no advice, so a cut list
- * looked complete; a label lookup, whose rows live only in the text, came back as a
+ * an agent got no "(showing N)", no cut or sample notes and no advice on how to see
+ * more; a label lookup, whose rows live only in the text, came back as a
  * count. structuredContent.sections now carries the final answer, with the rows left out
  * when they are in `references`.
  */

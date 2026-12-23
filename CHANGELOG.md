@@ -630,8 +630,8 @@ those are called out explicitly below.
   answer.** Some MCP clients, Claude Code among them, hand the model the
   `structuredContent` instead of the text when a result has both. From that part an agent
   got the total and up to 100 rows, but not "(showing N)", the sample and cut notes, the
-  footer or the advice, so a cut list looked complete; a label lookup, whose rows are in
-  the text only, came back as a bare count. `structuredContent` now carries `sections`,
+  footer or the advice on how to see more; a label lookup, whose rows are in the text
+  only, came back as a bare count. `structuredContent` now carries `sections`,
   the final answer split into headed lines and notes, including the notes the server
   appends to it. Nothing is sent twice: rows that `references` holds, and with the xref
   database the title, total, source and code/metadata lines that other fields give, are
