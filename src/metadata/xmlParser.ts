@@ -1258,7 +1258,6 @@ export class XppMetadataParser {
     label?: string;
     group?: string;
     licensePackage?: string;
-    /** Not `type`: extract-metadata stores the index type under that name. */
     licenseType?: string;
     sourcePath: string;
   }>> {
