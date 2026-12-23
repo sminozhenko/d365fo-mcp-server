@@ -144,6 +144,21 @@ describe('tryBridgeReferences — label formatting', () => {
     expect(metadata.content[0].text).toContain('3 from X++ code not listed');
   });
 
+  it('names the top callers only when they count rows that are not listed', async () => {
+    const callers = async (total: number, perCaller: number, limit: number) => {
+      const refs = Array.from({ length: 12 }, (_, i) => {
+        const callerClass = `ContosoPosting${Math.floor(i / perCaller)}`;
+        return { sourcePath: `/Classes/${callerClass}/Methods/run`, sourceModule: 'ContosoExt', line: i + 1, column: 1, callerClass, callerMethod: 'run' };
+      });
+      const bridge = { isReady: true, metadataAvailable: true, xrefAvailable: true,
+        findReferences: vi.fn(async () => ({ count: 12, total, metadataTotal: 0, references: refs })) } as unknown as BridgeClient;
+      return ((await tryBridgeReferences(bridge, '/Tables/CustTable', limit, 'CustTable')) as any).result.structuredContent.topCallers;
+    };
+    expect(await callers(12, 6, 5)).toEqual([{ caller: 'ContosoPosting0.run', count: 6 }, { caller: 'ContosoPosting1.run', count: 6 }]);
+    expect(await callers(900, 1, 50)).toBeUndefined();
+    expect(await callers(12, 6, 50)).toBeUndefined();
+  });
+
   it('gives the exact total, and no side totals, when only some of the rows came back', async () => {
     const all = await lookup(labelBridge(2100));
     expect(all.content[0].text).toContain('**Total:** 2100 reference(s) found');

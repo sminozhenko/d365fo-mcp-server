@@ -861,7 +861,7 @@ export async function tryBridgeReferences(
       const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
       return {
         content: [{ type: 'text', text: render(n, fit) }],
-        structuredContent: xrefData(label, shown.map(toXrefRow), from, { total, metadataTotal, lowerBound: more }),
+        structuredContent: xrefData(label, shown.map(toXrefRow), from, { total, metadataTotal, lowerBound: more }, { byType, topCallers: sortedCallers }),
       };
     };
     return { status: 'ok', result: fitAnswer(answer, limit, refs.count, budget) };
@@ -1057,7 +1057,7 @@ function formatLabelReferences(
 
   out += labelFooter(limit, references.length, counts, fit);
 
-  return { content: [{ type: 'text', text: out }], structuredContent: xrefData(label, shown, counts.from, counts.totals) };
+  return { content: [{ type: 'text', text: out }], structuredContent: xrefData(label, shown, counts.from, counts.totals, { byType }) };
 }
 
 // SEARCH

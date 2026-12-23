@@ -77,19 +77,22 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       searched: BOOL,
       total: INT,
       totalIsLowerBound: BOOL,
+      /** With a lower bound: the most references there can be, when that is known. */
+      totalAtMost: INT,
       source: STR,
       listed: INT,
       bySide: {
         type: 'array',
         items: { type: 'object', properties: { from: STR, total: INT, listed: INT } },
       },
-      sections: {
+      /** Rows returned per kind of reference (for a label: per type of object). */
+      returnedByType: { type: 'object' },
+      topCallers: {
         type: 'array',
-        items: {
-          type: 'object',
-          properties: { title: STR, lines: { type: 'array', items: STR }, note: STR },
-        },
+        items: { type: 'object', properties: { caller: STR, count: INT } },
       },
+      /** What the text says beyond the other fields, one entry per note or block. */
+      notes: { type: 'array', items: STR },
       references: {
         type: 'array',
         items: {
@@ -109,46 +112,53 @@ function firstLine(result: any): string {
   return line.replace(/^#+\s*/, '').trim().slice(0, 300);
 }
 
+interface ReferencesHeaderFacts {
+  searched?: boolean;
+  total?: number;
+  totalIsLowerBound?: boolean;
+  totalAtMost?: number;
+  target?: string;
+}
+
 /**
  * The facts every find_references answer states in its header: whether the count is a
  * count ("**Total References Found:** N", "**Total:** N") or not a count of zero at all.
  * Read from the header because the tool has some twenty answers and they share it.
  */
-export function referencesHeaderFacts(text: string): { searched?: boolean; total?: number; totalIsLowerBound?: boolean; target?: string } {
-  const facts: { searched?: boolean; total?: number; totalIsLowerBound?: boolean; target?: string } = {};
+export function referencesHeaderFacts(text: string): ReferencesHeaderFacts {
+  const facts: ReferencesHeaderFacts = {};
   const target = /^# References to (?:label )?`([^`]+)`/m.exec(text);
   if (target) facts.target = target[1];
   if (/NOT a count of zero|were NOT searched/.test(text)) facts.searched = false;
-  const total = /^\*\*Total(?: References Found)?:\*\* (at least )?(\d+)(\+)?/m.exec(text);
+  const total = /^\*\*Total(?: References Found)?:\*\* (at least )?(\d+)(\+)?(?:.*, at most (\d+)\))?/m.exec(text);
   if (total) {
     facts.total = Number(total[2]);
     if (total[1] || total[3]) facts.totalIsLowerBound = true;
+    if (total[4]) facts.totalAtMost = Number(total[4]);
     if (facts.searched === undefined) facts.searched = true;
   }
   return facts;
 }
 
-/** Tools whose structuredContent carries the text answer as `sections` (see withSections). */
-const SECTIONS_IN_STRUCTURED = new Set(['find_references']);
-
-/** One part of the text answer: a note (`> ` lines), or lines under an optional heading. */
-export type AnswerSection =
-  | { note: string }
-  | { title?: string; lines: string[] };
+/** A block of the text answer: a note (`> ` lines), a headed section, or a paragraph. */
+interface AnswerBlock {
+  /** The heading, without its marks. */
+  title?: string;
+  lines: string[];
+}
 
 /**
- * Split a markdown answer on its own structure: a `# ` / `## ` heading or a `---` rule
- * starts a section, and a run of `> ` lines is a note. Lines are kept as written; blank
- * lines are dropped outside code blocks. A code block is copied whole, so X++ in it is
- * never read as a heading or a note. With `skipRows`, the `## 📍` section is left out.
+ * Split a markdown answer on its own structure: a run of `> ` lines is a block, a `# ` /
+ * `## ` heading opens one, and a `---` rule or, outside a `## ` section, a blank line closes
+ * it. Lines are kept as written, without the note marks. A code block is copied whole, so
+ * X++ in it is never read as a heading or a note.
  */
-export function answerSections(text: string, skipRows = false): AnswerSection[] {
-  const out: AnswerSection[] = [];
+function answerBlocks(text: string): AnswerBlock[] {
+  const out: AnswerBlock[] = [];
   const src = text.split('\n');
-  let open: { title?: string; lines: string[] } | null = null;
-  let inRows = false;
+  let open: AnswerBlock | null = null;
+  let inSection = false;
   const add = (line: string) => {
-    if (inRows) return;
     if (!open) out.push(open = { lines: [] });
     open.lines.push(line);
   };
@@ -164,99 +174,78 @@ export function answerSections(text: string, skipRows = false): AnswerSection[] 
         continue;
       }
     }
-    const heading = /^##? (.*)$/.exec(line);
+    const heading = /^(##?) (.*)$/.exec(line);
     if (heading) {
-      inRows = skipRows && heading[1].startsWith('📍');
-      if (inRows) {
-        open = null;
-      } else {
-        out.push(open = { title: heading[1], lines: [] });
-      }
+      inSection = heading[1] === '##';
+      out.push(open = { title: heading[2], lines: [] });
     } else if (/^---\s*$/.test(line)) {
-      inRows = false;
+      inSection = false;
       open = null;
     } else if (/^>( |$)/.test(line)) {
       const note = [line.replace(/^> ?/, '')];
       while (i + 1 < src.length && /^>( |$)/.test(src[i + 1])) note.push(src[++i].replace(/^> ?/, ''));
-      out.push({ note: note.join('\n') });
-      inRows = false;
+      out.push({ lines: note });
+      inSection = false;
       open = null;
     } else if (line.trim()) {
       add(line);
+    } else if (!inSection) {
+      open = null;
     }
   }
   return out;
 }
 
 /**
- * A section as it holds when `references` has every listed row: without the "Showing" count
- * of the text (`listed` gives the count of the data), and with a cut notice that no longer
- * claims rows are missing.
+ * The text answer as a list of notes, without what the fields of `sc` already say. With no
+ * fields given, everything is kept.
  */
-function forCompleteRows(s: AnswerSection): AnswerSection {
-  if ('note' in s) {
-    const cutAt = /^✂️ Response truncated at (\d+) chars/.exec(s.note)?.[1];
-    if (cutAt === undefined) return s;
-    return {
-      note: `✂️ The text of this reply was cut at ${cutAt} chars. \`references\` holds every row listed; ` +
-        'what follows the rows in the text may be missing here.',
-    };
-  }
-  return { ...s, lines: s.lines.filter(l => !l.startsWith('**Showing:**')) };
-}
+export function answerNotes(text: string, sc: Record<string, any> = {}): string[] {
+  const rows = Array.isArray(sc.references) ? sc.references.length : 0;
+  const rowsAreData = rows > 0 && sc.listed === rows;
+  const sectionIsData = (title = '') =>
+    (title.startsWith('📍') && rowsAreData) || (/^(📊|🔝)/u.test(title) && sc.returnedByType !== undefined);
+  const lineIsData = (line: string) =>
+    (/^\*\*Total(?: References Found)?:\*\*/.test(line) && sc.total !== undefined) ||
+    (line.startsWith('**Showing:**') && sc.listed !== undefined) ||
+    // Another source than the bridge stays: its line can say how old the export is.
+    (line.startsWith('_Source: C# bridge (DYNAMICSXREFDB)') && sc.source === 'xref');
 
-/**
- * Leave out what an xref answer already says in its fields: the title (`target`), the
- * total and the rows shown (`total`, `listed`), the source (`source`) and the code and
- * metadata counts (`bySide`). Kept, because no field says it: a total that is only a lower
- * bound (its line can give the maximum), a source other than the bridge (it can say how
- * old the export is), and top callers that count rows not listed.
- */
-function withoutRepeats(sections: AnswerSection[], sc: any): AnswerSection[] {
-  const repeated = (line: string) =>
-    (line.startsWith('**Total:**') && sc.totalIsLowerBound !== true) ||
-    line.startsWith('_Source: C# bridge (DYNAMICSXREFDB)') ||
-    line.startsWith('- From X++ code: ');
-  const callersAddNothing = (lines: string[]) =>
-    sc.listed === sc.total || lines.every(l => l.endsWith('(1 call(s))'));
-  const out: AnswerSection[] = [];
-  for (const s of sections) {
-    if ('note' in s) {
-      out.push(s);
+  const notes: string[] = [];
+  for (const { title, lines } of answerBlocks(text)) {
+    if (sectionIsData(title)) continue;
+    const cutAt = rowsAreData ? /^✂️ Response truncated at (\d+) chars/.exec(lines[0] ?? '')?.[1] : undefined;
+    if (cutAt !== undefined) {
+      notes.push(`✂️ The text of this reply was cut at ${cutAt} chars. \`references\` holds every row listed; ` +
+        'what follows the rows in the text may be missing here.');
       continue;
     }
-    if (s.title?.startsWith('🔝') && callersAddNothing(s.lines)) continue;
-    const lines = s.lines.filter(l => !repeated(l));
-    if (lines.length === 0) continue;
-    out.push(s.title === undefined || s.title.startsWith('References to ') ? { lines } : { title: s.title, lines });
+    const heading = title !== undefined && !(title.startsWith('References to ') && sc.target !== undefined) ? [title] : [];
+    const note = [...heading, ...lines.filter(l => !lineIsData(l))].join('\n');
+    if (note) notes.push(note);
   }
-  return out;
+  return notes;
 }
 
 /**
- * Put the final text answer into structuredContent as `sections`. Some clients (Claude
- * Code among them) give the model structuredContent INSTEAD of the text when a result has
- * both, so everything the text says (the cut and sample notes, the advice, the notes the
- * handler appends) must be in the structured part as well, in a field or in a section.
- *
- * Nothing is sent twice: when `references` holds every row the text lists (`listed`),
- * the rows section is left out, and an xref answer also leaves out what its other fields
- * say (withoutRepeats). An answer with no rows as data keeps them in their section. Run on
- * the result as returned, after the cap and every appended note.
+ * Put the final text answer of find_references into structuredContent as `notes`. Some
+ * clients (Claude Code among them) give the model structuredContent INSTEAD of the text when
+ * a result has both, so everything the text says (the cut and sample notes, the advice, the
+ * notes the handler appends) must be in the structured part as well: numbers and rows in
+ * their own fields, the rest here. Run on the result as returned, after the cap and every
+ * appended note. The notes come before the rows, where a reader meets them first.
  */
-export function withSections(toolName: string, result: any): any {
-  if (!SECTIONS_IN_STRUCTURED.has(toolName) || !result?.structuredContent || typeof result.structuredContent !== 'object') {
+export function withNotes(toolName: string, result: any): any {
+  if (toolName !== 'find_references' || !result?.structuredContent || typeof result.structuredContent !== 'object') {
     return result;
   }
   const text = result.content?.find((c: any) => c?.type === 'text')?.text;
   if (typeof text !== 'string') return result;
-  const sc = result.structuredContent;
-  const rows = Array.isArray(sc.references) ? sc.references.length : 0;
-  const rowsAreData = rows > 0 && sc.listed === rows;
-  const sections = rowsAreData ? answerSections(text, true).map(forCompleteRows) : answerSections(text);
+  const { references, ...facts } = result.structuredContent;
+  const notes = answerNotes(text, result.structuredContent);
   return {
     ...result,
-    structuredContent: { ...sc, sections: rowsAreData && sc.source === 'xref' ? withoutRepeats(sections, sc) : sections },
+    structuredContent: { ...facts, ...(notes.length > 0 ? { notes } : {}), ...(references ? { references } : {}) },
   };
 }
 
@@ -278,5 +267,5 @@ export function withStructuredContent(toolName: string, result: any): any {
 
 /** Characters the structuredContent of a result takes once it is complete. */
 export function structuredSize(toolName: string, result: any): number {
-  return JSON.stringify(withSections(toolName, withStructuredContent(toolName, result)).structuredContent ?? null).length;
+  return JSON.stringify(withNotes(toolName, withStructuredContent(toolName, result)).structuredContent ?? null).length;
 }

@@ -76,16 +76,27 @@ export interface XrefRow {
 
 const sideTotal = (total: number | undefined) => (total === undefined ? {} : { total });
 
-/** structuredContent of an xref answer: the counts, and every row its text lists. */
-export function xrefData(target: string, rows: XrefRow[], from: ReferencedFrom, t: XrefTotals): Record<string, unknown> {
+/** The rows returned, summarized: more of them than the answer lists. */
+export interface ReturnedSummary {
+  byType: Map<string, number>;
+  /** Callers with their number of rows, most first. */
+  topCallers?: Array<[string, number]>;
+}
+
+/** structuredContent of an xref answer: the counts, the summary, and every row its text lists. */
+export function xrefData(
+  target: string, rows: XrefRow[], from: ReferencedFrom, t: XrefTotals, { byType, topCallers = [] }: ReturnedSummary,
+): Record<string, unknown> {
   const metadataListed = rows.filter(r => r.from === 'metadata').length;
+  // With every row listed, or one row per caller, the callers say nothing the rows do not.
+  const callersAddSomething = rows.length !== t.total && topCallers.some(([, count]) => count > 1);
   return {
     source: 'xref',
     target,
     searched: true,
     total: t.total,
     ...(t.lowerBound ? { totalIsLowerBound: true } : {}),
-    // Every row the text lists, so `sections` can leave them out (withSections).
+    // Every row the text lists, so `notes` can leave them out (answerNotes).
     listed: rows.length,
     bySide: [
       ...(from === 'code' ? [] : [{ from: 'metadata', ...sideTotal(t.metadataTotal), listed: metadataListed }]),
@@ -93,6 +104,8 @@ export function xrefData(target: string, rows: XrefRow[], from: ReferencedFrom, 
         from: 'code', ...sideTotal(t.metadataTotal === undefined ? undefined : t.total - t.metadataTotal), listed: rows.length - metadataListed,
       }]),
     ],
+    returnedByType: Object.fromEntries([...byType].sort((a, b) => b[1] - a[1])),
+    ...(callersAddSomething ? { topCallers: topCallers.map(([caller, count]) => ({ caller, count })) } : {}),
     references: rows,
   };
 }

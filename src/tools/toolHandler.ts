@@ -24,7 +24,7 @@ import {
   MUTATING_TOOLS, currentWriteEpoch, bumpWriteEpoch,
 } from '../utils/callDedup.js';
 import { capToolResponse } from './responseCaps.js';
-import { withStructuredContent, withSections } from '../utils/structuredOutput.js';
+import { withStructuredContent, withNotes } from '../utils/structuredOutput.js';
 import { refusePathAsName } from '../utils/nameArguments.js';
 
 /**
@@ -239,7 +239,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       const cached = getDedupedResult(callKey);
       if (cached !== undefined) {
         console.error(`[toolHandler] ♻️  ${toolName}: identical call within ${DEDUP_TTL_MS / 1000}s — served from dedup cache`);
-        return withSections(toolName, appendNote(
+        return withNotes(toolName, appendNote(
           cached,
           `> ♻️ Duplicate call — this exact ${toolName} call was answered moments ago; ` +
           `the result above is identical. Use the data you already have instead of re-querying.`,
@@ -250,7 +250,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       if (inFlight) {
         console.error(`[toolHandler] ⏳ ${toolName}: identical call already in-flight — coalescing`);
         const inFlightResult = await inFlight;
-        return withSections(toolName, appendNote(
+        return withNotes(toolName, appendNote(
           inFlightResult,
           `> ♻️ Parallel duplicate — coalesced with a concurrent identical call.`,
         ));
@@ -483,6 +483,6 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       clearInFlight(callKey);
     }
     // Last, so the text it splits is the one returned: capped, with every note appended.
-    return withSections(toolName, capped);
+    return withNotes(toolName, capped);
   }));
 }

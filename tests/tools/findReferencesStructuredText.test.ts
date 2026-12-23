@@ -5,13 +5,13 @@
  * the text when a result has both. With only ok/summary/total and up to 100 rows there,
  * an agent got no "(showing N)", no cut or sample notes and no advice on how to see
  * more; a label lookup, whose rows live only in the text, came back as a
- * count. structuredContent.sections now carries the final answer, with the rows left out
- * when they are in `references`.
+ * count. structuredContent now gives every number and row in a field and the rest of the
+ * final answer in `notes`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { clearAllInFlight, clearDedupCache } from '../../src/utils/callDedup';
-import { answerSections, withSections, withStructuredContent } from '../../src/utils/structuredOutput';
+import { answerNotes, withNotes, withStructuredContent } from '../../src/utils/structuredOutput';
 
 /** What the mocked find_references returns next. */
 const next = vi.hoisted(() => ({ result: undefined as any }));
@@ -70,6 +70,7 @@ function xrefAnswer(rows: number) {
     structuredContent: {
       source: 'xref',
       listed: rows,
+      returnedByType: { call: 500 },
       references: Array.from({ length: rows }, (_, i) => ({
         caller: `ContosoLedgerJournalPostingController${i}.validate`,
         path: `/Classes/C${i}`,
@@ -84,47 +85,53 @@ beforeEach(() => {
   clearDedupCache();
 });
 
-/** Everything the sections say, for "is it in there" checks. */
-const said = (sc: any): string =>
-  sc.sections.map((s: any) => [s.title, s.note, ...(s.lines ?? [])].filter(Boolean).join('\n')).join('\n');
+/** Everything the notes say, for "is it in there" checks. */
+const said = (sc: any): string => (sc.notes ?? []).join('\n');
 
-describe('answerSections', () => {
-  it('splits headings, lines and notes, and leaves out the rows on request', () => {
-    expect(answerSections(xrefAnswer(3).content[0].text, true)).toEqual([
-      {
-        title: 'References to `CustTable`',
-        lines: [
-          '**Total:** 21679 reference(s) found (showing 3)',
-          '_Source: C# bridge (DYNAMICSXREFDB) — X++ code references_',
-        ],
-      },
-      {
-        note: 'ℹ️ The bridge returns up to 500 rows per lookup for code and for metadata: the totals are exact, the rows below are a sample.',
-      },
-      { title: '📊 Summary by Type', lines: ['- **call**: 500 reference(s)'] },
-      { note: '⚠️ 3 of the 500 rows returned fit in this reply. There is no paging.' },
+describe('answerNotes', () => {
+  it('gives a note, a headed section and a paragraph as one entry each', () => {
+    const text = '# Title\n\nfirst\nstill first\n\nsecond\n> a note\n> of two lines\n\n## Head\n- a\n\n- b\n---\nafter';
+    expect(answerNotes(text)).toEqual([
+      'Title',
+      'first\nstill first',
+      'second',
+      'a note\nof two lines',
+      'Head\n- a\n- b',
+      'after',
     ]);
   });
 
-  it('keeps what follows the rows block after a rule', () => {
-    expect(
-      answerSections('## 📍 All References\n\n### call in `A.xml`\n\n---\n\nmismatch\n## Next\nkept', true),
-    ).toEqual([{ lines: ['mismatch'] }, { title: 'Next', lines: ['kept'] }]);
+  it('leaves out what the fields say', () => {
+    const { content, structuredContent } = xrefAnswer(3);
+    expect(answerNotes(content[0].text, { ...structuredContent, target: 'CustTable', total: 21679 })).toEqual([
+      'ℹ️ The bridge returns up to 500 rows per lookup for code and for metadata: the totals are exact, the rows below are a sample.',
+      '⚠️ 3 of the 500 rows returned fit in this reply. There is no paging.',
+    ]);
+  });
+
+  it('keeps what follows the rows after a rule', () => {
+    const data = { references: [{}], listed: 1 };
+    expect(answerNotes('## 📍 All References\n\n### call in `A.xml`\n\n---\n\nmismatch\n## Next\nkept', data)).toEqual([
+      'mismatch',
+      'Next\nkept',
+    ]);
   });
 
   it('does not read X++ in a code block as a heading or a note', () => {
     const block = ['```xpp', '## not a heading', '', '> not a note', '---', '```'];
-    expect(answerSections(['## Context', ...block].join('\n'))).toEqual([{ title: 'Context', lines: block }]);
+    expect(answerNotes(['## Context', ...block].join('\n'))).toEqual([['Context', ...block].join('\n')]);
   });
 
   it('still finds the cut notice after a code block the cap cut open', () => {
-    expect(answerSections('## 📍 All References\n```xpp\nint i;\n\n> ✂️ Response truncated', true)).toEqual([
-      { note: '✂️ Response truncated' },
+    const cut = '## 📍 All References\n```xpp\nint i;\n\n> ✂️ Response truncated at 16000 chars (9 omitted).';
+    expect(answerNotes(cut)).toContain('✂️ Response truncated at 16000 chars (9 omitted).');
+    expect(answerNotes(cut, { references: [{}], listed: 1 })).toEqual([
+      expect.stringContaining('`references` holds every row listed'),
     ]);
   });
 });
 
-describe('find_references through the dispatcher — structuredContent.sections', () => {
+describe('find_references through the dispatcher — structuredContent.notes', () => {
   it('carries the notes and counts, and leaves the rows to `references`', async () => {
     next.result = xrefAnswer(40);
     const result = await call(await buildHandler());
@@ -140,34 +147,15 @@ describe('find_references through the dispatcher — structuredContent.sections'
     expect(result.content[0].text).toContain(row(39));
   });
 
-  it('keeps the total line when the total is a lower bound, for the maximum it gives', async () => {
+  it('gives the maximum of a lower bound as a field', async () => {
     next.result = xrefAnswer(3);
     next.result.content[0].text = next.result.content[0].text.replace(
       '21679 reference(s) found (showing 3)',
       'at least 3 reference(s) found (3 in the 500 rows returned, at most 974)',
     );
     const sc = (await call(await buildHandler())).structuredContent;
-    expect(sc).toMatchObject({ total: 3, totalIsLowerBound: true });
-    expect(said(sc)).toContain('at most 974');
-  });
-
-  it('keeps the top callers only when they count rows that are not listed', async () => {
-    const withCallers = (total: number, count: number) => {
-      const r = xrefAnswer(3);
-      r.content[0].text = r.content[0].text
-        .replace('21679', String(total))
-        .replace('## 📍', `## 🔝 Top Callers\n\n- **ContosoPosting.run** (${count} call(s))\n\n## 📍`);
-      return r;
-    };
-    const handler = await buildHandler();
-    const callers = async (name: string, total: number, count: number) => {
-      next.result = withCallers(total, count);
-      return said((await call(handler, name)).structuredContent).includes('ContosoPosting.run');
-    };
-    // A name of its own per call, or the second and third are answered as duplicates.
-    expect(await callers('ContosoA', 21679, 12)).toBe(true);
-    expect(await callers('ContosoB', 21679, 1)).toBe(false);
-    expect(await callers('ContosoC', 3, 3)).toBe(false);
+    expect(sc).toMatchObject({ total: 3, totalIsLowerBound: true, totalAtMost: 974 });
+    expect(said(sc)).not.toContain('at most');
   });
 
   it('keeps a source line that is not the bridge', async () => {
@@ -189,7 +177,7 @@ describe('find_references through the dispatcher — structuredContent.sections'
     next.result = { content: [{ type: 'text', text }] };
     const sc = (await call(await buildHandler(), '@SYS7149')).structuredContent;
     expect(sc.total).toBe(223);
-    expect(sc.sections[1]).toEqual({ title: 'Forms (2)', lines: ['- ContosoForm1', '- ContosoForm2'] });
+    expect(sc.notes).toEqual(['Forms (2)\n- ContosoForm1\n- ContosoForm2']);
   });
 
   it('gives a real label answer as data, with nothing said twice', async () => {
@@ -210,11 +198,10 @@ describe('find_references through the dispatcher — structuredContent.sections'
     const sc = (await call(await buildHandler(), '@SYS7149')).structuredContent;
     expect(sc).toMatchObject({ target: '@SYS7149', total: 1, totalIsLowerBound: true, listed: 1 });
     expect(sc.references).toHaveLength(1);
-    expect(sc.sections).toEqual([
-      { lines: ['**Total:** at least 1 reference(s) found (1 in the 2 rows returned, at most 899)'] },
-      { note: 'Between 1 and 899 from declarative metadata not listed (referencedFrom: code).' },
-      { note: expect.stringContaining("The lookup returned 2 of the label's 900 references") },
-      { title: '📊 By source object type (in the rows returned)', lines: ['- **Class**: 1 reference(s)'] },
+    expect(sc).toMatchObject({ totalAtMost: 899, returnedByType: { Class: 1 } });
+    expect(sc.notes).toEqual([
+      'Between 1 and 899 from declarative metadata not listed (referencedFrom: code).',
+      expect.stringContaining("The lookup returned 2 of the label's 900 references"),
     ]);
   });
 
@@ -222,7 +209,7 @@ describe('find_references through the dispatcher — structuredContent.sections'
     next.result = { content: [{ type: 'text', text: `# References to \`CustTable\`\n\n${'x'.repeat(30_000)}\n` }] };
     const result = await call(await buildHandler());
     expect(result.content[0].text).toContain('Response truncated');
-    expect(result.structuredContent.sections.some((s: any) => s.note?.includes('Response truncated'))).toBe(true);
+    expect(result.structuredContent.notes.some((n: string) => n.includes('Response truncated'))).toBe(true);
   });
 
   it('carries the note the dispatcher appends to a repeated call', async () => {
@@ -231,7 +218,7 @@ describe('find_references through the dispatcher — structuredContent.sections'
     await call(handler);
     const again = await call(handler);
     expect(again.content[0].text).toContain('Duplicate call');
-    expect(again.structuredContent.sections.at(-1).note).toContain('Duplicate call');
+    expect(again.structuredContent.notes.at(-1)).toContain('Duplicate call');
     expect(said(again.structuredContent)).not.toContain(row(0));
   });
 });
@@ -324,7 +311,7 @@ describe('find_references on the xref route — only the rows and what the field
       } as any,
       { symbolIndex: emptyIndex, bridge } as any,
     );
-    const result = withSections('find_references', withStructuredContent('find_references', raw));
+    const result = withNotes('find_references', withStructuredContent('find_references', raw));
     const text: string = result.content[0].text;
     const sc = result.structuredContent;
     const isRow = (l: string) => l.startsWith('- **') && /\[ApplicationSuite\]/.test(l);
@@ -341,17 +328,22 @@ describe('find_references on the xref route — only the rows and what the field
     const missing = text
       .split('\n')
       .filter(l => l.trim() && !isRow(l) && !l.startsWith('### ') && !kept.includes(plain(l)));
-    // Each of these is in a field: target, total and listed, source, bySide, references. Every
-    // caller here appears once, so the top callers say nothing.
+    // Each of these is in a field: target, total and listed, source, returnedByType, bySide,
+    // references. Every caller here appears once, so the top callers say nothing.
     expect(missing.filter(l => !l.endsWith('(1 call(s))'))).toEqual([
       '# References to `CustTable`',
       expect.stringMatching(/^\*\*Total:\*\* 56403 reference\(s\) found \(showing \d+\)$/),
       '_Source: C# bridge (DYNAMICSXREFDB) — X++ code and declarative metadata references_',
+      '## 📊 Summary by Type (in the rows returned)',
+      '- **field-access**: 500 reference(s)',
+      '- **type-reference**: 500 reference(s)',
       '- From X++ code: 21679 · from declarative metadata: 34724',
       '## 🔝 Top Callers (in the rows returned)',
       '## 📍 References',
     ]);
     expect(kept).toContain('fit in this reply');
+    expect(sc.returnedByType).toEqual({ 'field-access': 500, 'type-reference': 500 });
+    expect(sc.topCallers).toBeUndefined();
 
     // The counts of the `### ` headings, and the side of each row, as data.
     const side = (from: string) => sc.references.filter((r: any) => r.from === from).length;

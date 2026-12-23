@@ -4,7 +4,7 @@
  * Critical for understanding impact before making changes
  */
 
-import { answerSections, STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { answerNotes, STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -489,8 +489,8 @@ export async function findReferencesTool(
   // The xref reply is sized to the reply cap, less room for the placements, so
   // the cap cuts neither.
   const cap = getCapForTool('find_references');
-  // The room is taken as `sections`, the larger form of the placements.
-  const placementsSize = placements ? JSON.stringify(answerSections(placements.text)).length : 0;
+  // The room is taken as `notes`, the larger form of the placements.
+  const placementsSize = placements ? JSON.stringify(answerNotes(placements.text)).length : 0;
   const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize;
   const result: any = await findReferencesCore(request, context, mode, budget);
   if (!placements) return result;
@@ -961,6 +961,12 @@ async function findReferencesCore(
         source: 'index-scan',
         // The rows `references` carries: the text can list more of them than the data does.
         listed: Math.min(limitedReferences.length, STRUCTURED_LIST_CAP),
+        ...(limitedReferences.length > 0 ? {
+          returnedByType: Object.fromEntries(
+            Object.entries(groupByReferenceType(limitedReferences)).map(([type, refs]) => [type, refs.length])),
+          // The rows of the data give the callers, unless the text lists more rows.
+          ...(limitedReferences.length > STRUCTURED_LIST_CAP ? { topCallers: summary.topCallers.slice(0, 10) } : {}),
+        } : {}),
         references: limitedReferences.slice(0, STRUCTURED_LIST_CAP).map(r => ({
           file: r.file,
           model: r.model,

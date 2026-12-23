@@ -631,20 +631,19 @@ those are called out explicitly below.
   `structuredContent` instead of the text when a result has both. From that part an agent
   got the total and up to 100 rows, but not "(showing N)", the sample and cut notes, the
   footer or the advice on how to see more; a label lookup, whose rows are in the text
-  only, came back as a bare count. `structuredContent` now carries `sections`, the final
-  answer split into headed lines and notes, including the notes the server appends to it.
-  Nothing is sent twice: rows that `references` holds, and with the xref database the
-  title, total, source and code/metadata lines that other fields give, are left out of
-  `sections`; what no field holds stays there. New counts: `listed` (rows in the answer)
-  and, with the xref database, `bySide` (total and listed rows from metadata and from
-  code); each xref row says which side it is `from`. With the xref database `references`
-  lists every row of the text rather than the first 100, and the number of rows is now
-  sized so that `structuredContent`, about twice as long as the text for the same rows,
-  fits the 16,000-character reply cap: the default 50 rows fit, a large `limit` lists
-  fewer, and the footer names the most rows `limit` can list. The footer also says how
-  many of the rows returned are from code and from metadata, and "Top Callers" says when
-  it covers only those rows. A label lookup gives the same fields and is sized the same
-  way.
+  only, came back as a bare count. Now every number and row is in a field, and `notes`
+  lists everything else the answer says, one entry per note or block, including the notes
+  the server appends. New fields: `listed` (rows in the answer), `returnedByType` (rows
+  found per kind of reference) and, with the xref database, `bySide` (total and listed
+  rows from metadata and from code), `totalAtMost` (the maximum, when `total` is only a
+  lower bound) and `topCallers` (when they say more than the rows listed); each xref row
+  says which side it is `from`. With the xref database `references` lists every row of the
+  text rather than the first 100, and the number of rows is now sized so that
+  `structuredContent`, about twice as long as the text for the same rows, fits the
+  16,000-character reply cap: the default 50 rows fit, a large `limit` lists fewer, and
+  the footer names the most rows `limit` can list. The footer also says how many of the
+  rows returned are from code and from metadata, and "Top Callers" says when it covers
+  only those rows. A label lookup gives the same fields and is sized the same way.
 - **`find_references` refuses a line break inside `targetName`, `name` or `ownerName`.** The
   name goes into the headings of the reply, so a line break in it could add a line that
   reads as a note from the server. The call now fails with "must be a single line"; spaces
