@@ -633,9 +633,9 @@ those are called out explicitly below.
   footer or the advice, so a cut list looked complete; a label lookup, whose rows are in
   the text only, came back as a bare count. `structuredContent` now carries `sections`,
   the final answer split into headed lines and notes, including the notes the server
-  appends to it. When `references` holds every row the text lists, the rows section only
-  names that field (`rowsIn`), so the rows are not sent twice; otherwise the rows stay in
-  their section. New counts: `listed` (rows in the answer) and, with the xref database,
+  appends to it. Nothing is sent twice: rows that `references` holds, and with the xref
+  database the title, total, source and code/metadata lines that other fields give, are
+  left out of `sections`; what no field holds stays there. New counts: `listed` (rows in the answer) and, with the xref database,
   `bySide` (total and listed rows from metadata and from code); each xref row says which
   side it is `from`. With the xref database `references` lists every row of the text
   rather than the first 100, and the number of rows is now sized so that

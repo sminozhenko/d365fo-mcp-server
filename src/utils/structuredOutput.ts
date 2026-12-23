@@ -87,7 +87,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
         type: 'array',
         items: {
           type: 'object',
-          properties: { title: STR, lines: { type: 'array', items: STR }, note: STR, rowsIn: STR },
+          properties: { title: STR, lines: { type: 'array', items: STR }, note: STR },
         },
       },
       references: {
@@ -134,18 +134,15 @@ const SECTIONS_IN_STRUCTURED = new Set(['find_references']);
 /** One part of the text answer: a note (`> ` lines), or lines under an optional heading. */
 export type AnswerSection =
   | { note: string }
-  | { title?: string; lines: string[] }
-  /** The rows block, left out because the named field holds every row of it. */
-  | { title: string; rowsIn: string };
+  | { title?: string; lines: string[] };
 
 /**
  * Split a markdown answer on its own structure: a `# ` / `## ` heading or a `---` rule
  * starts a section, and a run of `> ` lines is a note. Lines are kept as written; blank
  * lines are dropped outside code blocks. A code block is copied whole, so X++ in it is
- * never read as a heading or a note. With `rowsIn`, the `## 📍` section gives that field
- * name instead of its lines.
+ * never read as a heading or a note. With `skipRows`, the `## 📍` section is left out.
  */
-export function answerSections(text: string, rowsIn?: string): AnswerSection[] {
+export function answerSections(text: string, skipRows = false): AnswerSection[] {
   const out: AnswerSection[] = [];
   const src = text.split('\n');
   let open: { title?: string; lines: string[] } | null = null;
@@ -169,9 +166,8 @@ export function answerSections(text: string, rowsIn?: string): AnswerSection[] {
     }
     const heading = /^##? (.*)$/.exec(line);
     if (heading) {
-      inRows = rowsIn !== undefined && heading[1].startsWith('📍');
+      inRows = skipRows && heading[1].startsWith('📍');
       if (inRows) {
-        out.push({ title: heading[1], rowsIn: rowsIn! });
         open = null;
       } else {
         out.push(open = { title: heading[1], lines: [] });
@@ -193,13 +189,40 @@ export function answerSections(text: string, rowsIn?: string): AnswerSection[] {
 }
 
 /**
+ * Leave out what an xref answer already says in its fields: the title (`target`), the
+ * total and the rows shown (`total`, `listed`), the source (`source`) and the code and
+ * metadata counts (`bySide`). Kept, because no field says it: a total that is only a lower
+ * bound (its line can give the maximum), a source other than the bridge (it can say how
+ * old the export is), and top callers that count rows not listed.
+ */
+function withoutRepeats(sections: AnswerSection[], sc: any): AnswerSection[] {
+  const repeated = (line: string) =>
+    (line.startsWith('**Total:**') && sc.totalIsLowerBound !== true) ||
+    line.startsWith('_Source: C# bridge (DYNAMICSXREFDB)') ||
+    line.startsWith('- From X++ code: ');
+  const out: AnswerSection[] = [];
+  for (const s of sections) {
+    if ('note' in s) {
+      out.push(s);
+      continue;
+    }
+    if (s.title?.startsWith('🔝') && (sc.listed === sc.total || s.lines.every(l => l.endsWith('(1 call(s))')))) continue;
+    const lines = s.lines.filter(l => !repeated(l));
+    if (lines.length === 0) continue;
+    out.push(s.title === undefined || s.title.startsWith('References to ') ? { lines } : { title: s.title, lines });
+  }
+  return out;
+}
+
+/**
  * Put the final text answer into structuredContent as `sections`. Some clients (Claude
  * Code among them) give the model structuredContent INSTEAD of the text when a result has
  * both, so everything the text says (the cut and sample notes, the advice, the notes the
- * handler appends) must be in the structured part as well.
+ * handler appends) must be in the structured part as well, in a field or in a section.
  *
- * Rows are not sent twice: when `references` holds every row the text lists (`listed`),
- * the rows section only names that field. Otherwise, as when the answer has no rows as
+ * Nothing is sent twice: when `references` holds every row the text lists (`listed`),
+ * the rows section is left out, and an xref answer also leaves out what its other fields
+ * say (withoutRepeats). Otherwise, as when the answer has no rows as
  * data or carries fewer of them than the text lists, the rows stay in their section. Run
  * on the result as returned, after the cap and every appended note.
  */
@@ -212,9 +235,10 @@ export function withSections(toolName: string, result: any): any {
   const sc = result.structuredContent;
   const rows = Array.isArray(sc.references) ? sc.references.length : 0;
   const rowsAreData = rows > 0 && sc.listed === rows;
+  const sections = answerSections(text, rowsAreData);
   return {
     ...result,
-    structuredContent: { ...sc, sections: answerSections(text, rowsAreData ? 'references' : undefined) },
+    structuredContent: { ...sc, sections: rowsAreData && sc.source === 'xref' ? withoutRepeats(sections, sc) : sections },
   };
 }
 

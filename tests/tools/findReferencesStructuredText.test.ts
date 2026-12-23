@@ -89,8 +89,8 @@ const said = (sc: any): string =>
   sc.sections.map((s: any) => [s.title, s.note, ...(s.lines ?? [])].filter(Boolean).join('\n')).join('\n');
 
 describe('answerSections', () => {
-  it('splits headings, lines and notes, and names the field that holds the rows', () => {
-    expect(answerSections(xrefAnswer(3).content[0].text, 'references')).toEqual([
+  it('splits headings, lines and notes, and leaves out the rows on request', () => {
+    expect(answerSections(xrefAnswer(3).content[0].text, true)).toEqual([
       {
         title: 'References to `CustTable`',
         lines: [
@@ -102,19 +102,14 @@ describe('answerSections', () => {
         note: 'ℹ️ The bridge returns up to 500 rows per lookup for code and for metadata: the totals are exact, the rows below are a sample.',
       },
       { title: '📊 Summary by Type', lines: ['- **call**: 500 reference(s)'] },
-      { title: '📍 References', rowsIn: 'references' },
       { note: '⚠️ 3 of the 500 rows returned fit in this reply. There is no paging.' },
     ]);
   });
 
   it('keeps what follows the rows block after a rule', () => {
     expect(
-      answerSections('## 📍 All References\n\n### call in `A.xml`\n\n---\n\nmismatch\n## Next\nkept', 'references'),
-    ).toEqual([
-      { title: '📍 All References', rowsIn: 'references' },
-      { lines: ['mismatch'] },
-      { title: 'Next', lines: ['kept'] },
-    ]);
+      answerSections('## 📍 All References\n\n### call in `A.xml`\n\n---\n\nmismatch\n## Next\nkept', true),
+    ).toEqual([{ lines: ['mismatch'] }, { title: 'Next', lines: ['kept'] }]);
   });
 
   it('does not read X++ in a code block as a heading or a note', () => {
@@ -123,8 +118,7 @@ describe('answerSections', () => {
   });
 
   it('still finds the cut notice after a code block the cap cut open', () => {
-    expect(answerSections('## 📍 All References\n```xpp\nint i;\n\n> ✂️ Response truncated', 'references')).toEqual([
-      { title: '📍 All References', rowsIn: 'references' },
+    expect(answerSections('## 📍 All References\n```xpp\nint i;\n\n> ✂️ Response truncated', true)).toEqual([
       { note: '✂️ Response truncated' },
     ]);
   });
@@ -136,12 +130,49 @@ describe('find_references through the dispatcher — structuredContent.sections'
     const result = await call(await buildHandler());
     const sc = result.structuredContent;
     expect(sc.references).toHaveLength(40);
-    expect(said(sc)).toContain('(showing 40)');
+    expect(sc).toMatchObject({ target: 'CustTable', total: 21679, listed: 40 });
+    // What the fields say is not said again.
+    expect(said(sc)).not.toMatch(/References to|\*\*Total|_Source|showing/);
     expect(said(sc)).toContain('the rows below are a sample');
     expect(said(sc)).toContain('40 of the 500 rows returned fit in this reply');
     expect(said(sc)).not.toContain(row(0));
     // The text a client reads when it does not read structuredContent is untouched.
     expect(result.content[0].text).toContain(row(39));
+  });
+
+  it('keeps the total line when the total is a lower bound, for the maximum it gives', async () => {
+    next.result = xrefAnswer(3);
+    next.result.content[0].text = next.result.content[0].text.replace(
+      '21679 reference(s) found (showing 3)',
+      'at least 3 reference(s) found (3 in the 500 rows returned, at most 974)',
+    );
+    const sc = (await call(await buildHandler())).structuredContent;
+    expect(sc).toMatchObject({ total: 3, totalIsLowerBound: true });
+    expect(said(sc)).toContain('at most 974');
+  });
+
+  it('keeps the top callers only when they count rows that are not listed', async () => {
+    const withCallers = (total: number, count: number) => {
+      const r = xrefAnswer(3);
+      r.content[0].text = r.content[0].text
+        .replace('21679', String(total))
+        .replace('## 📍', `## 🔝 Top Callers\n\n- **ContosoPosting.run** (${count} call(s))\n\n## 📍`);
+      return r;
+    };
+    const handler = await buildHandler();
+    const callers = async (name: string, total: number, count: number) => {
+      next.result = withCallers(total, count);
+      return said((await call(handler, name)).structuredContent).includes('ContosoPosting.run');
+    };
+    expect(await callers('ContosoA', 21679, 12)).toBe(true);
+    expect(await callers('ContosoB', 21679, 1)).toBe(false);
+    expect(await callers('ContosoC', 3, 3)).toBe(false);
+  });
+
+  it('keeps a source line that is not the bridge', async () => {
+    next.result = xrefAnswer(3);
+    next.result.content[0].text = next.result.content[0].text.replace('C# bridge (DYNAMICSXREFDB)', 'xref SQLite file');
+    expect(said((await call(await buildHandler())).structuredContent)).toContain('_Source: xref SQLite file');
   });
 
   it('keeps the rows when `references` holds fewer than the text lists', async () => {
@@ -178,8 +209,8 @@ describe('find_references through the dispatcher — structuredContent.sections'
   });
 });
 
-describe('find_references on the xref route — nothing but the rows is left out', () => {
-  it('keeps every line of the text that is not a row', async () => {
+describe('find_references on the xref route — only the rows and what the fields say are left out', () => {
+  it('keeps every other line of the text', async () => {
     vi.resetModules();
     const { findReferencesTool } = await vi.importActual<typeof import('../../src/tools/analysis/findReferences')>(
       '../../src/tools/analysis/findReferences',
@@ -237,7 +268,16 @@ describe('find_references on the xref route — nothing but the rows is left out
     const missing = text
       .split('\n')
       .filter(l => l.trim() && !isRow(l) && !l.startsWith('### ') && !kept.includes(plain(l)));
-    expect(missing).toEqual([]);
+    // Each of these is in a field: target, total and listed, source, bySide, references. Every
+    // caller here appears once, so the top callers say nothing.
+    expect(missing.filter(l => !l.endsWith('(1 call(s))'))).toEqual([
+      '# References to `CustTable`',
+      expect.stringMatching(/^\*\*Total:\*\* 56403 reference\(s\) found \(showing \d+\)$/),
+      '_Source: C# bridge (DYNAMICSXREFDB) — X++ code and declarative metadata references_',
+      '- From X++ code: 21679 · from declarative metadata: 34724',
+      '## 🔝 Top Callers',
+      '## 📍 References',
+    ]);
     expect(kept).toContain('fit in this reply');
 
     // The counts of the `### ` headings, and the side of each row, as data.
