@@ -626,35 +626,18 @@ those are called out explicitly below.
   count the rows in the reply, and the footer says the rest did not fit and how to reach
   them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
   elsewhere names the parameters that ask for less.
-- **`find_references` gives clients that read only its `structuredContent` the whole
-  answer.** Some MCP clients, Claude Code among them, hand the model the
-  `structuredContent` instead of the text when a result has both. From that part an agent
-  got the total and up to 100 rows, but not "(showing N)", the sample and cut notes, the
-  footer or the advice on how to see more; a label lookup, whose rows are in the text
-  only, came back as a bare count. Now every number and row is in a field, and `notes`
-  lists everything else the answer says, one entry per note or block, including the notes
-  the server appends. New fields: `listed` (rows in the answer), `returnedByType` (rows
-  found per kind of reference) and, with the xref database, `bySide` (total and listed
-  rows from metadata and from code), `totalAtMost` (the maximum, when `total` is only a
-  lower bound) and `topCallers` (when they say more than the rows listed); each xref row
-  says which side it is `from`. With the xref database `references` lists every row of the
-  text rather than the first 100, and the number of rows is now sized so that
-  `structuredContent`, about twice as long as the text for the same rows, fits the
-  16,000-character reply cap: the default 50 rows fit, a large `limit` lists fewer, and
-  the footer names the most rows `limit` can list. The footer also says how many of the
-  rows returned are from code and from metadata, and "Top Callers" says when it covers
-  only those rows. A label lookup gives the same fields and is sized the same way.
-- **`find_references` refuses a line break inside `targetName`, `name` or `ownerName`.** The
-  name goes into the headings of the reply, so a line break in it could add a line that
-  reads as a note from the server. The call now fails with "must be a single line"; spaces
-  and line breaks around a name are trimmed.
-- **`find_references` on a much-used label reports the real total.** The xref lookup
-  returns at most 500 rows for a label, with the exact count beside them. A label lookup
-  ignored that count and gave the number of rows returned as the total. It now gives the
-  exact count and says when the rows and the counts by type cover only the rows returned.
-  With `referencedFrom` the count is then given as a lower bound with its maximum ("at least
-  5 reference(s) found (5 in the 500 rows returned, at most 974)") and the other side as a
-  range, because the lookup does not count the two sides of a label apart.
+- **`find_references` gives the whole answer in `structuredContent`.** Claude Code hands the
+  model that part instead of the text, so agents lost the notes and the advice, and got no
+  rows for a label. New fields: `notes` (all the text says beyond the other fields),
+  `listed`, `bySide` (code and metadata counts), `returnedByType`, `topCallers`,
+  `totalAtMost`, and `from` on each xref row. The rows are sized so that
+  `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
+  lists fewer than before.
+- **`find_references` reports the real total for a label with more than 500 references.** It
+  gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
+  range, because the lookup does not count code and metadata apart for a label.
+- **`find_references` refuses a line break inside a name.** It could add a line to the reply
+  that reads as a note from the server.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
