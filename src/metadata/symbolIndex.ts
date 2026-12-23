@@ -1634,7 +1634,7 @@ export class XppSymbolIndex {
     return readModelObjectNames(this.getReadDb(), model, limit);
   }
 
-  removeSymbolsByFile(filePath: string): { deletedCount: number; objectNames: string[] } {
+  removeSymbolsByFile(filePath: string): { deletedCount: number; detailCount: number; objectNames: string[] } {
     const forms = this.filePathForms(filePath);
     const placeholders = forms.map(() => '?').join(', ');
 
@@ -1653,6 +1653,7 @@ export class XppSymbolIndex {
        WHERE file_path COLLATE NOCASE IN (${placeholders}) AND (parent_name IS NULL OR type LIKE '%-extension')`
     ).all(...forms) as Array<{ type: string; name: string; model: string }>;
 
+    let detailCount = 0;
     // The FTS trigger (symbols_fts AFTER DELETE) handles FTS cleanup automatically
     const removeAll = this.db.transaction(() => {
       const result = this.db.prepare(`DELETE FROM symbols WHERE file_path COLLATE NOCASE IN (${placeholders})`).run(...forms);
@@ -1663,7 +1664,7 @@ export class XppSymbolIndex {
           continue;
         }
         // Before the stored source goes: clearObjectRows reads it.
-        clearObjectRows(this.db, o.type, o.name, o.model);
+        detailCount += clearObjectRows(this.db, o.type, o.name, o.model);
         deleteSource.run(o.type, o.name, o.model);
       }
       return result;
@@ -1672,7 +1673,7 @@ export class XppSymbolIndex {
     // Else the next re-index of the model reports the file as deleted from disk once more.
     for (const form of forms) this.forgetIndexedFile(form);
     this.invalidateSymbolCounts();
-    return { deletedCount: result.changes, objectNames };
+    return { deletedCount: result.changes, detailCount, objectNames };
   }
 
   /** The tables keyed by a form's name and model, its stored source included (see writeFormSymbols). */

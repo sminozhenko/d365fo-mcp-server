@@ -2,13 +2,9 @@
  * The rows the index keeps for one AOT object: its symbols and the detail tables behind
  * them (relations, entry points, menu item targets, …).
  *
- * The full build and the one-file index (update_symbol_index, every create/modify, the
- * start-up pass, the file watcher) both write through here, and both removals clear
- * through here, so the two paths cannot drift apart. They had: a re-indexed class
- * extension lost its class-extension row, an edited table kept its old relations.
- * tests/metadata/reindexMatchesBuild.test.ts compares the two for every object kind.
- *
- * Forms are the exception, with the same rule: XppSymbolIndex.writeFormSymbols.
+ * The full build and the one-file index both write and clear through here, so they store
+ * the same. tests/metadata/reindexMatchesBuild.test.ts compares the two for every kind.
+ * Forms are written by XppSymbolIndex.writeFormSymbols, which both call too.
  */
 
 import { gunzipSync } from 'node:zlib';
@@ -46,23 +42,22 @@ function run(db: ObjectRowStore['db'], sql: string, params: unknown[]): number {
   return Number(stmt.run(...(params as any[]))?.changes ?? 0);
 }
 
-/** Collects what one object writes, so the caller can report how much it was. */
+/** Writes the rows of one object and counts its symbols. */
 class RowWriter {
-  written = 0;
+  symbols = 0;
   constructor(
     private readonly store: ObjectRowStore,
     readonly input: ObjectRowInput,
   ) {}
 
-  symbol(fields: Partial<XppSymbol> & { name?: string; type?: XppSymbol['type'] }): void {
+  symbol(fields: Partial<XppSymbol>): void {
     const { name, type, model, filePath } = this.input;
     this.store.addSymbol({ name, type, filePath, model, ...fields });
-    this.written++;
+    this.symbols++;
   }
 
   row(sql: string, ...params: unknown[]): void {
     run(this.store.db, sql, params);
-    this.written++;
   }
 }
 
@@ -89,10 +84,6 @@ function writeMethods(w: RowWriter, more: (method: any) => Partial<XppSymbol> = 
   }
 }
 
-const WRITE_MAP_BINDING = `
-  INSERT INTO map_mappings (map_name, mapping_table, field_connections, model)
-  VALUES (?, ?, ?, ?) ON CONFLICT(map_name, mapping_table, model) DO UPDATE SET field_connections = excluded.field_connections`;
-
 function writeClass(w: RowWriter): void {
   const { data } = w.input;
   w.symbol({
@@ -114,6 +105,10 @@ function writeClass(w: RowWriter): void {
     relatedMethods: json(method.relatedMethods),
   }));
 }
+
+const WRITE_MAP_BINDING = `
+  INSERT INTO map_mappings (map_name, mapping_table, field_connections, model)
+  VALUES (?, ?, ?, ?) ON CONFLICT(map_name, mapping_table, model) DO UPDATE SET field_connections = excluded.field_connections`;
 
 function writeTable(w: RowWriter): void {
   const { data, name, model } = w.input;
@@ -445,7 +440,7 @@ const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
 const isExtensionType = (type: string) => type.endsWith('-extension');
 
 /**
- * Write the rows of one object. Returns how many. Does not clear old ones: the build
+ * Write the rows of one object. Returns how many symbols. Does not clear old rows: the build
  * starts from an empty model, a re-index calls clearObjectRows first.
  *
  * A type without its own writer (tile, workflow kinds, …) gets one row, with a label and a
@@ -457,7 +452,7 @@ export function writeObjectRows(store: ObjectRowStore, input: ObjectRowInput): n
   if (write) write(w);
   else w.symbol({ description: input.data.label || undefined, signature: input.data.signature || undefined });
   store.writeObjectSource?.(input.type, input.name, input.model, input.xml);
-  return w.written;
+  return w.symbols;
 }
 
 /** Detail tables per object type: the column that names the object. */
@@ -478,7 +473,8 @@ const DETAIL_TABLES: Partial<Record<XppSymbol['type'], ReadonlyArray<readonly [t
 
 /**
  * Remove the detail rows of one object (not its symbols, which go by file path). Returns
- * how many. Call it while object_source still holds the object's old XML, see below.
+ * how many. Call it before the object's row in object_source is deleted: a table's and a
+ * map's bindings are read from it.
  */
 export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: string, model: string): number {
   // NOCASE on model: a build's model folder and the model read from a path can differ in case.
@@ -513,6 +509,14 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
       removed += remove('map_mappings', where, name, other);
   }
   return removed;
+}
+
+/** clearObjectRows, but only when the index holds no such object any more. */
+export function clearOrphanedRows(db: ObjectRowStore['db'], type: string, name: string, model: string): number {
+  const stillIndexed = db
+    .prepare('SELECT 1 FROM symbols WHERE name = ? AND type = ? AND model = ? COLLATE NOCASE LIMIT 1')
+    .get?.(name, type, model);
+  return stillIndexed ? 0 : clearObjectRows(db, type, name, model);
 }
 
 function previousMapBindings(db: ObjectRowStore['db'], type: string, name: string, model: string): string[] {

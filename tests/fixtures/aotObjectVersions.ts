@@ -20,9 +20,9 @@ const method = (name: string, body: string) =>
 const code = (declaration: string, ...methods: string[]) =>
   `<SourceCode><Declaration><![CDATA[\n${declaration}\n{\n}\n]]></Declaration><Methods>${methods.join('')}</Methods></SourceCode>`;
 
-const both = (folder: string, name: string, oldBody: string, newBody: string, root = folder): AotObjectVersions => {
+const both = (folder: string, name: string, oldBody: string, newBody: string): AotObjectVersions => {
   const xml = (body: string) =>
-    `<?xml version="1.0" encoding="utf-8"?>\n<${root} ${XSI}><Name>${name}</Name>${body}</${root}>\n`;
+    `<?xml version="1.0" encoding="utf-8"?>\n<${folder} ${XSI}><Name>${name}</Name>${body}</${folder}>\n`;
   return { folder, name, old: xml(oldBody), new: xml(newBody) };
 };
 

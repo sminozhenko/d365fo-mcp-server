@@ -4,7 +4,7 @@ import { XppMetadataParser, buildClassExtensionRecord } from '../../metadata/xml
 import { parseLabelFile } from '../../metadata/labelParser.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbol } from '../../metadata/types.js';
-import { clearObjectRows, writeObjectRows } from '../../metadata/objectRows.js';
+import { clearObjectRows, clearOrphanedRows, writeObjectRows } from '../../metadata/objectRows.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
@@ -353,19 +353,6 @@ async function refreshOnly(context: XppServerContext) {
 }
 
 /**
- * Index (or clean up after) exactly ONE file. The bridge refresh is the caller's
- * job — it is per-batch, not per-file, which is what made a multi-object update
- * cost one full DiskProvider rebuild per object.
- */
-/**
- * Index ONE file into the SQLite symbol/label index.
- *
- * Exported so the create/modify paths can do this in-process on their way out
- * (see inlineIndexUpsert.ts) instead of the agent spending a round trip on
- * update_symbol_index — which was the last legitimate mid-task reason to call
- * that tool at all.
- */
-/**
  * Parse one AOT file into what writeObjectRows stores for its type. Null when the file does
  * not parse as that type. A type the parser has no reader for (enum, query, report, menu,
  * …) is indexed by name alone, as the full build does.
@@ -376,37 +363,43 @@ async function parseObjectFile(
   model: string,
   xml: string | undefined,
 ): Promise<any | null> {
-  const parser = new XppMetadataParser();
-  const read = (): Promise<{ success: boolean; data?: any }> | null => {
-    switch (type) {
-      case 'class': return parser.parseClassFile(filePath, model);
-      case 'table': return parser.parseTableFile(filePath, model);
-      // Views and data entities: both folders are type 'view', see AOT_FOLDER_TYPE_MAP.
-      case 'view': return parser.parseViewFile(filePath, model);
-      case 'form': return parser.parseFormFile(filePath, model);
-      case 'edt': return parser.parseEdtFile(filePath, model);
-      case 'security-privilege': return parser.parseSecurityPrivilegeFile(filePath);
-      case 'security-duty': return parser.parseSecurityDutyFile(filePath);
-      case 'security-role': return parser.parseSecurityRoleFile(filePath);
-      case 'security-policy': return parser.parseSecurityPolicyFile(filePath);
-      case 'menu-item-display': return parser.parseMenuItemFile(filePath, 'display');
-      case 'menu-item-action': return parser.parseMenuItemFile(filePath, 'action');
-      case 'menu-item-output': return parser.parseMenuItemFile(filePath, 'output');
-      case 'service': return parser.parseServiceFile(filePath);
-      case 'service-group': return parser.parseServiceGroupFile(filePath);
-      case 'map': return parser.parseMapFile(filePath);
-      case 'configuration-key': return parser.parseConfigurationKeyFile(filePath);
-      case 'license-code': return parser.parseLicenseCodeFile(filePath);
-      case 'macro': return parser.parseMacroFile(filePath);
-      default: return EXTENSION_OBJECT_TYPES.has(type) ? parser.parseExtensionFile(filePath, type) : null;
-    }
-  };
   const simpleKind = simpleKindForType(type);
   if (simpleKind) return xml ? parseSimpleObjectXml(xml, simpleKind) : null;
-  const reading = read();
-  if (!reading) return {};
-  const result = await reading;
+
+  const result = await readObjectFile(type, filePath, model);
+  if (!result) return {}; // No reader: indexed by name alone.
   return result.success && result.data ? result.data : null;
+}
+
+/** The parser's result for the file, or null for a type it has no reader for. */
+async function readObjectFile(
+  type: XppSymbol['type'],
+  filePath: string,
+  model: string,
+): Promise<{ success: boolean; data?: any } | null> {
+  const parser = new XppMetadataParser();
+  switch (type) {
+    case 'class': return parser.parseClassFile(filePath, model);
+    case 'table': return parser.parseTableFile(filePath, model);
+    // Views and data entities: both folders are type 'view', see AOT_FOLDER_TYPE_MAP.
+    case 'view': return parser.parseViewFile(filePath, model);
+    case 'form': return parser.parseFormFile(filePath, model);
+    case 'edt': return parser.parseEdtFile(filePath, model);
+    case 'security-privilege': return parser.parseSecurityPrivilegeFile(filePath);
+    case 'security-duty': return parser.parseSecurityDutyFile(filePath);
+    case 'security-role': return parser.parseSecurityRoleFile(filePath);
+    case 'security-policy': return parser.parseSecurityPolicyFile(filePath);
+    case 'menu-item-display': return parser.parseMenuItemFile(filePath, 'display');
+    case 'menu-item-action': return parser.parseMenuItemFile(filePath, 'action');
+    case 'menu-item-output': return parser.parseMenuItemFile(filePath, 'output');
+    case 'service': return parser.parseServiceFile(filePath);
+    case 'service-group': return parser.parseServiceGroupFile(filePath);
+    case 'map': return parser.parseMapFile(filePath);
+    case 'configuration-key': return parser.parseConfigurationKeyFile(filePath);
+    case 'license-code': return parser.parseLicenseCodeFile(filePath);
+    case 'macro': return parser.parseMacroFile(filePath);
+    default: return EXTENSION_OBJECT_TYPES.has(type) ? parser.parseExtensionFile(filePath, type) : null;
+  }
 }
 
 /** The mtime this file was read at, for update_symbol_index(model) to compare against. */
@@ -416,6 +409,14 @@ function recordIndexed(filePath: string, model: string, symbolIndex: XppServerCo
   } catch { /* vanished after indexing — the next pass sees it as deleted */ }
 }
 
+/**
+ * Index (or clean up after) exactly ONE file. The bridge refresh is the caller's
+ * job — it is per-batch, not per-file, which is what made a multi-object update
+ * cost one full DiskProvider rebuild per object.
+ *
+ * Exported so the create/modify paths can do this in-process (see inlineIndexUpsert.ts)
+ * instead of the agent spending a round trip on update_symbol_index.
+ */
 export async function indexOneFile(
   filePath: string,
   context: XppServerContext,
@@ -437,15 +438,15 @@ export async function indexOneFile(
     if (!fs.existsSync(filePath)) {
       console.error(`[update_symbol_index] File deleted — cleaning up stale entries for "${objectName}"`);
 
-      // 1. Remove the object's detail rows (relations, entry points, …), then its symbols.
-      // By name + model, so it also reaches rows whose symbol is already gone. First,
-      // because clearObjectRows reads the stored source that removeSymbolsByFile deletes.
-      const detailCount = clearObjectRows(
-        symbolIndex.db, objectType, objectName, extractModelFromPath(filePath) ?? 'Unknown',
-      );
-      const { deletedCount } = symbolIndex.removeSymbolsByFile(filePath);
+      const deletedModel = extractModelFromPath(filePath) ?? 'Unknown';
+      const { deletedCount, detailCount } = symbolIndex.db.transaction(() => {
+        const removed = symbolIndex.removeSymbolsByFile(filePath);
+        // Detail rows an earlier delete left behind.
+        const orphaned = clearOrphanedRows(symbolIndex.db, objectType, objectName, deletedModel);
+        return { deletedCount: removed.deletedCount, detailCount: (removed.detailCount ?? 0) + orphaned };
+      }, { immediate: true })();
 
-      // 2. Remove labels from labels DB (label files live alongside XML)
+      // Label files live alongside the XML, in their own database.
       const labelCount = symbolIndex.removeLabelsByFile(filePath);
 
       // The bridge refresh that stops it seeing the deleted file is the caller's
@@ -552,28 +553,16 @@ export async function indexOneFile(
     console.error(`[update_symbol_index] Re-indexing ${objectType} "${objectName}" (model: ${model})`);
 
     const parsed = await parseObjectFile(objectType, filePath, model, sourceXml);
-    /**
-     * Did an Ax*Extension file get its extension_metadata row, or only the bare object row?
-     * `null` for a file that is not an extension.
-     *
-     * The two outcomes were indistinguishable in the response — both insert
-     * exactly one symbol, so both printed "Inserted: 1 symbol" — and the second
-     * is the state in which every field and method the extension contributes is
-     * invisible to resolve_references, which reports them as hallucinated. An
-     * agent that read "✅ Symbol index updated" had no way to tell.
-     */
+    // Whether an Ax*Extension file got its extension_metadata row, or only the bare object
+    // row. The reply says which: without it, the members it adds read as unknown.
     const isExtension = EXTENSION_OBJECT_TYPES.has(objectType);
     const data = isExtension && !parsed?.name ? null : parsed;
     const extensionMetadataWritten = isExtension ? data !== null : null;
 
     // One transaction: a reader sees the old rows or the new ones, never none, and a
     // failed write leaves the old ones.
-    //
-    // removeSymbolsByFile matches every stored path form (absolute Windows path
-    // or PackagesLocalDirectory-relative, either slash style) — see symbolIndex.ts.
     let deletedCount = 0;
     let insertedCount = 0;
-    // The C# bridge provider refresh happens once per batch in the caller.
     symbolIndex.db.transaction(() => {
       deletedCount = symbolIndex.removeSymbolsByFile(filePath).deletedCount;
       const name: string = data?.name || objectName;
@@ -590,7 +579,7 @@ export async function indexOneFile(
         insertedCount = 1;
         return;
       }
-      // Rows whose symbol an earlier removal did not find by path.
+      // removeSymbolsByFile cleared them already, unless it did not find the old symbol by path.
       clearObjectRows(symbolIndex.db, objectType, name, model);
       insertedCount = writeObjectRows(symbolIndex, { ...target, data });
       // A class carrying [ExtensionOf(...)] is also an extension — the AOT has no
@@ -599,7 +588,7 @@ export async function indexOneFile(
       if (extension) {
         insertedCount += writeObjectRows(symbolIndex, { ...target, type: 'class-extension', data: extension });
       }
-    })();
+    }, { immediate: true })();
 
     symbolIndex.touchLastIndexed?.();
     recordIndexed(filePath, model, symbolIndex);

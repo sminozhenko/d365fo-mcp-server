@@ -1,10 +1,9 @@
 /**
  * Re-indexing one file must leave the index as a full build of the same files would.
  *
- * The two paths have separate code: the build reads extracted JSON (indexMetadataDirectory),
- * update_symbol_index and every create/modify read the AOT file (indexOneFile). Whatever only
- * one of them writes is lost, or stays outdated, after the first edit. So each object kind the
- * extractor knows is run through both, with the real extractor, and all rows are compared.
+ * The two read different input: the build reads extracted JSON (indexMetadataDirectory), a
+ * re-index reads the AOT file (indexOneFile). Each object kind the extractor knows is run
+ * through both, with the real extractor, and all rows are compared.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
