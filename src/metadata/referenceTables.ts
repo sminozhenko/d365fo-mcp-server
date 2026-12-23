@@ -9,16 +9,16 @@
  * `symbols` keeps its case-sensitive columns: its lookups resolve the caller's spelling
  * first (utils/symbolLookup.ts). Never join a name column of these tables to it: with the
  * NOCASE column on the left the join cannot use the index on symbols and scans the table.
+ *
+ * These are the definitions of today. schemaUpgrades.ts brings an older database to them.
  */
 
-import { isCorruptDatabaseError } from '../database/corruption.js';
 import type Database from '../database/sqlite.js';
-import { log } from '../utils/terminalUi.js';
 
 /** The type of a column that holds the name of an AOT object. */
-const NAME = 'TEXT COLLATE NOCASE';
+export const NAME = 'TEXT COLLATE NOCASE';
 
-interface ReferenceTable {
+export interface ReferenceTable {
   name: string;
   /** Column definitions, one per line. */
   columns: string;
@@ -28,7 +28,7 @@ interface ReferenceTable {
   unique?: { index: string; columns: string };
 }
 
-const REFERENCE_TABLES: readonly ReferenceTable[] = [
+export const REFERENCE_TABLES: readonly ReferenceTable[] = [
   {
     // A table's relations to other tables.
     name: 'table_relations',
@@ -252,7 +252,8 @@ const REFERENCE_TABLES: readonly ReferenceTable[] = [
   },
 ];
 
-const indexSql = (t: ReferenceTable): string =>
+/** The statements that create the indexes of a table. */
+export const indexSql = (t: ReferenceTable): string =>
   [
     ...Object.entries(t.indexes).map(
       ([index, columns]) => `CREATE INDEX IF NOT EXISTS ${index} ON ${t.name}(${columns});`,
@@ -260,7 +261,7 @@ const indexSql = (t: ReferenceTable): string =>
     ...(t.unique ? [`CREATE UNIQUE INDEX IF NOT EXISTS ${t.unique.index} ON ${t.name}(${t.unique.columns});`] : []),
   ].join('\n');
 
-/** Create the reference tables that do not exist yet. Existing ones keep their columns. */
+/** Create the reference tables that do not exist yet. */
 export function createReferenceTables(db: Database): void {
   for (const t of REFERENCE_TABLES) db.exec(`CREATE TABLE IF NOT EXISTS ${t.name} (${t.columns}\n);`);
 }
@@ -270,97 +271,9 @@ export function createReferenceIndexes(db: Database): void {
   for (const t of REFERENCE_TABLES) db.exec(indexSql(t));
 }
 
-const nameColumnsOf = (t: ReferenceTable): string[] =>
+/** The columns of a table that hold the name of an AOT object. */
+export const nameColumnsOf = (t: ReferenceTable): string[] =>
   t.columns
     .split('\n')
     .filter(line => line.includes(NAME))
     .map(line => line.trim().split(' ')[0]);
-
-/** The tables whose name columns still tell two spellings of a name apart. */
-function caseSensitiveTables(db: Database): ReferenceTable[] {
-  const definition = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`);
-  return REFERENCE_TABLES.filter(t => {
-    const { sql } = definition.get(t.name) as { sql: string };
-    return nameColumnsOf(t).some(c => !sql.includes(`${c} ${NAME}`));
-  });
-}
-
-/**
- * Give a database built before the name columns ignored case the current ones. SQLite cannot
- * change a column's collation, so each table is copied, with its row ids, and replaced.
- *
- * The table definitions say whether there is work, not a version stamp, so a restored or
- * downloaded older database is covered too. All tables change in one transaction: other
- * servers on the same file see the old tables or the new ones. When it fails, everything
- * stays as it was and this throws: the tools rely on the new columns, and would leave out
- * references without a word on the old ones.
- */
-export function upgradeNameColumns(db: Database): void {
-  if (caseSensitiveTables(db).length === 0) return;
-  let inTransaction = false;
-  try {
-    // IMMEDIATE takes the write lock before the second look: another server may have
-    // upgraded the file in the meantime.
-    db.exec('BEGIN IMMEDIATE');
-    inTransaction = true;
-    const tables = caseSensitiveTables(db);
-    let rows = 0;
-    for (const t of tables) rows += replaceTable(db, t);
-    db.exec('COMMIT');
-    inTransaction = false;
-    if (rows > 0) {
-      log.detail(
-        `Name columns of ${tables.length} index tables now ignore case (one-off, ${rows.toLocaleString('en-US')} rows). ` +
-          'This start or the first write after it can take some ten seconds longer.',
-      );
-    }
-  } catch (e) {
-    if (inTransaction) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        /* SQLite already rolled back; report the first error */
-      }
-    }
-    // Not SQLite's wording for a damaged file: index.ts replaces such a database with an
-    // empty one, and an index that only its upgrade cannot read is too much to lose.
-    if (isCorruptDatabaseError(e)) {
-      throw new Error(
-        `The symbol index is damaged and could not be upgraded: ${db.name}. ` +
-          'The file was not changed. Delete it and build it again (npm run index-metadata).',
-        { cause: e },
-      );
-    }
-    throw new Error(
-      `The symbol index could not be upgraded (its name columns must ignore case); nothing was changed. ${e instanceof Error ? e.message : e}`,
-      { cause: e },
-    );
-  }
-}
-
-/** Copy one table into its current definition. Returns the number of rows. */
-function replaceTable(db: Database, t: ReferenceTable): number {
-  const copy = `${t.name}__new`;
-  db.exec(`CREATE TABLE ${copy} (${t.columns}\n);`);
-  const columnsOf = (table: string) => (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map(c => c.name);
-  const current = new Set(columnsOf(copy));
-  const columns = columnsOf(t.name)
-    .filter(c => current.has(c))
-    .join(', ');
-  // Two rows whose keys differ only in case are one row now; the newest wins.
-  const newestOnly = t.unique
-    ? `WHERE id IN (SELECT MAX(id) FROM ${t.name} GROUP BY ${t.unique.columns
-        .split(', ')
-        .map(c => `${c} COLLATE ${nameColumnsOf(t).includes(c) ? 'NOCASE' : 'BINARY'}`)
-        .join(', ')})`
-    : '';
-  db.exec(`
-    INSERT INTO ${copy} (${columns}) SELECT ${columns} FROM ${t.name} ${newestOnly} ORDER BY id;
-    DROP TABLE ${t.name};
-    ALTER TABLE ${copy} RENAME TO ${t.name};
-  `);
-  db.exec(indexSql(t));
-  // DROP TABLE took the statistics along; without them the planner can pick a worse index.
-  db.exec(`ANALYZE ${t.name}`);
-  return (db.prepare(`SELECT COUNT(*) AS n FROM ${t.name}`).get() as { n: number }).n;
-}

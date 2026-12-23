@@ -12,7 +12,8 @@ import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
-import { createReferenceIndexes, createReferenceTables, upgradeNameColumns } from './referenceTables.js';
+import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
+import { upgradeReferenceTables } from './schemaUpgrades.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -884,6 +885,8 @@ export class XppSymbolIndex {
 
     // Which object names which other object: relations, data sources, extensions, security…
     createReferenceTables(this.db);
+    upgradeReferenceTables(this.db);
+    createReferenceIndexes(this.db);
 
     // Form Patterns — mined Pattern/PatternVersion per Design node and
     // sub-patterned container (node_path 'Design' = the form's top-level pattern).
@@ -923,16 +926,6 @@ export class XppSymbolIndex {
       );
     `);
 
-    // Migrate existing edt_metadata table: add database_string_size column when missing
-    {
-      const existingCols = new Set(
-        (this.db.pragma('table_info(edt_metadata)') as Array<{ name: string }>).map(r => r.name)
-      );
-      if (!existingCols.has('database_string_size')) {
-        this.db.exec(`ALTER TABLE edt_metadata ADD COLUMN database_string_size TEXT;`);
-      }
-    }
-
     // Index metadata (key-value); e.g. last_indexed_at drives staleness detection in get_workspace_info.
 
     this.db.exec(`
@@ -971,21 +964,6 @@ export class XppSymbolIndex {
       );
       CREATE INDEX IF NOT EXISTS idx_ps_node_prop ON property_stats(node_type, property);
     `);
-
-    // Databases older than idx_mm_binding can hold a map_mappings binding twice: keep the latest.
-    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_mm_binding'").get()) {
-      this.db.transaction(() => {
-        this.db.exec(`
-          DELETE FROM map_mappings WHERE id NOT IN (
-            SELECT MAX(id) FROM map_mappings GROUP BY map_name, mapping_table, model
-          );
-          CREATE UNIQUE INDEX idx_mm_binding ON map_mappings(map_name, mapping_table, model);
-        `);
-      })();
-    }
-
-    createReferenceIndexes(this.db);
-    upgradeNameColumns(this.db);
 
     // Macro defines
     // AxMacroDictionary → its #define entries.
