@@ -46,6 +46,8 @@ vi.mock('../../src/tools/readers/menuPlacement.js', async importOriginal => ({
 
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
 import { capToolResponse } from '../../src/tools/responseCaps';
+import { tryBridgeReferences } from '../../src/bridge/bridgeAdapter';
+import { structuredSize } from '../../src/utils/structuredOutput';
 import type { BridgeClient } from '../../src/bridge/bridgeClient';
 
 const emptyIndex = { getReadDb: () => ({ prepare: () => ({ all: () => [], get: () => undefined }) }) };
@@ -100,6 +102,26 @@ const headingCount = (t: string, heading: string) => {
 };
 
 describe('find_references — reply cap', () => {
+  // The complete answer has no footer and may leave out Top Callers, so it can be shorter
+  // than the answer with one row fewer.
+  it.each([50, 58, 60, 62])('lists all of %i rows when exactly that answer fits', async n => {
+    const references = Array.from({ length: n }, (_, i) => ({
+      sourcePath: `/Classes/ContosoLedgerJournalPostingController${i % 7}/Methods/validateAndPostVoucherLines`,
+      sourceModule: 'ApplicationSuite', line: 1000 + i, column: 9, referenceType: 'field-access',
+      callerClass: `ContosoLedgerJournalPostingController${i % 7}`, callerMethod: 'validateAndPostVoucherLines',
+    }));
+    const bridge = {
+      isReady: true, metadataAvailable: true, xrefAvailable: true,
+      findReferences: async () => ({ count: n, total: n, metadataTotal: 0, references }),
+    } as unknown as BridgeClient;
+    const lookup = async (limit: number, budget: number) =>
+      ((await tryBridgeReferences(bridge, '/Tables/ContosoTable', limit, 'ContosoTable', 'default', 'all', budget)) as any).result;
+    const size = structuredSize('find_references', await lookup(100, 1_000_000));
+    expect((await lookup(100, size)).structuredContent.listed).toBe(n);
+    // A lower limit then says how many rows there are, not how many the search found to fit.
+    expect((await lookup(20, size)).content[0].text).toContain(`Raise \`limit\` (up to ${n} here)`);
+  });
+
   it('lists the default 50 rows of a busy table in full', async () => {
     const text = await run({ targetName: 'CustTable', targetType: 'table' });
     expect(text).not.toContain('Response truncated');

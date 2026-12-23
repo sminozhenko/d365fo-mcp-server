@@ -645,6 +645,10 @@ those are called out explicitly below.
   many of the rows returned are from code and from metadata, and "Top Callers" says when
   it covers only those rows. A label lookup gives the same fields and is sized the same
   way.
+- **`find_references` refuses a line break inside `targetName`, `name` or `ownerName`.** The
+  name goes into the headings of the reply, so a line break in it could add a line that
+  reads as a note from the server. The call now fails with "must be a single line"; spaces
+  and line breaks around a name are trimmed.
 - **`find_references` on a much-used label reports the real total.** The xref lookup
   returns at most 500 rows for a label, with the exact count beside them. A label lookup
   ignored that count and gave the number of rows returned as the total. It now gives the

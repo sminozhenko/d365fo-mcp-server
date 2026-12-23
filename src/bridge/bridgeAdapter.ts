@@ -955,20 +955,26 @@ function fitAnswer(answer: (rows: number, fit: Fit) => ToolResult, limit: number
   const wanted = Math.min(limit, available);
   if (budget === Number.POSITIVE_INFINITY) return answer(wanted, { fitted: false, max: available });
   const fits = (r: ToolResult) =>
-    Math.max((r.content[0] as { text: string }).text.length, structuredSize('find_references', r)) <= budget;
+    Math.max(r.content[0].text.length, structuredSize('find_references', r)) <= budget;
   const mostUpTo = (top: number): number => {
     let lo = 0;
     let hi = top;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      if (fits(answer(mid, { fitted: mid < available, max: mid }))) lo = mid;
+      if (fits(answer(mid, { fitted: true, max: mid }))) lo = mid;
       else hi = mid - 1;
     }
     return lo;
   };
-  const max = mostUpTo(available);
-  const whole = answer(wanted, { fitted: false, max });
-  if (wanted <= max && fits(whole)) return whole;
+  // The complete answer is tried first: it has no footer and can leave out Top Callers, so
+  // it can be shorter than one with a row fewer, and the search would miss it.
+  const complete = answer(available, { fitted: false, max: available });
+  const max = fits(complete) ? available : mostUpTo(available - 1);
+  if (wanted <= max) {
+    // Its footer is not the one the search measured, so it is measured itself.
+    const asRequested = wanted === available ? complete : answer(wanted, { fitted: false, max });
+    if (fits(asRequested)) return asRequested;
+  }
   const rows = Math.min(max, wanted);
   return answer(rows, { fitted: true, max: rows });
 }

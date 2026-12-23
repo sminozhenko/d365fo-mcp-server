@@ -189,6 +189,22 @@ export function answerSections(text: string, skipRows = false): AnswerSection[] 
 }
 
 /**
+ * A section as it holds when `references` has every listed row: without the "Showing" count
+ * of the text (`listed` gives the count of the data), and with a cut notice that no longer
+ * claims rows are missing.
+ */
+function forCompleteRows(s: AnswerSection): AnswerSection[] {
+  if ('note' in s) {
+    const cutAt = /^✂️ Response truncated at (\d+) chars/.exec(s.note)?.[1];
+    return [cutAt === undefined ? s : {
+      note: `✂️ The text of this reply was cut at ${cutAt} chars. \`references\` holds every row listed; ` +
+        'what follows the rows in the text may be missing here.',
+    }];
+  }
+  return [{ ...s, lines: s.lines.filter(l => !l.startsWith('**Showing:**')) }];
+}
+
+/**
  * Leave out what an xref answer already says in its fields: the title (`target`), the
  * total and the rows shown (`total`, `listed`), the source (`source`) and the code and
  * metadata counts (`bySide`). Kept, because no field says it: a total that is only a lower
@@ -235,7 +251,7 @@ export function withSections(toolName: string, result: any): any {
   const sc = result.structuredContent;
   const rows = Array.isArray(sc.references) ? sc.references.length : 0;
   const rowsAreData = rows > 0 && sc.listed === rows;
-  const sections = answerSections(text, rowsAreData);
+  const sections = rowsAreData ? answerSections(text, true).flatMap(forCompleteRows) : answerSections(text);
   return {
     ...result,
     structuredContent: { ...sc, sections: rowsAreData && sc.source === 'xref' ? withoutRepeats(sections, sc) : sections },

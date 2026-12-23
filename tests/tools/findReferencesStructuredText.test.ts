@@ -209,6 +209,52 @@ describe('find_references through the dispatcher — structuredContent.sections'
   });
 });
 
+/** The index scan: no xref, `n` classes extending ContosoBase. */
+async function scanned(n: number, args: Record<string, unknown>) {
+  const { findReferencesTool } = await vi.importActual<typeof import('../../src/tools/analysis/findReferences')>(
+    '../../src/tools/analysis/findReferences',
+  );
+  const rows = Array.from({ length: n }, (_, i) => ({
+    name: `ContosoPostingController${i}`,
+    model: 'ContosoExt',
+    extends_class: 'ContosoBase',
+    file_path: `ContosoExt/ContosoExt/AxClass/ContosoPostingControllerForTheLongNamedLedgerJournal${i}.xml`,
+  }));
+  const db = {
+    prepare: (sql: string) => ({
+      all: (...a: any[]) => (/extends_class IN/.test(sql) ? rows.slice(0, a[a.length - 1]) : []),
+      get: () => undefined,
+    }),
+  };
+  next.result = await findReferencesTool(
+    {
+      method: 'tools/call',
+      params: { name: 'find_references', arguments: { targetName: 'ContosoBase', targetType: 'class', ...args } },
+    } as any,
+    { symbolIndex: { getReadDb: () => db }, bridge: { isReady: true, xrefAvailable: false } } as any,
+  );
+  return call(await buildHandler(), 'ContosoBase');
+}
+
+describe('find_references on the index scan', () => {
+  it('sends no row twice when it lists more rows than the data carries', async () => {
+    const sc = (await scanned(150, { limit: 150 })).structuredContent;
+    expect(sc).toMatchObject({ source: 'index-scan', total: 150, listed: 100 });
+    expect(sc.references).toHaveLength(100);
+    expect(said(sc)).not.toContain('### ');
+    // The text shows 150; the data has 100, and says so once.
+    expect(said(sc)).not.toContain('**Showing:**');
+  });
+
+  it('says that only the text was cut when the data has every row', async () => {
+    const result = await scanned(100, { limit: 100 });
+    expect(result.content[0].text).toContain('✂️ Response truncated');
+    expect(result.structuredContent.references).toHaveLength(100);
+    expect(said(result.structuredContent)).not.toContain('Response truncated');
+    expect(said(result.structuredContent)).toContain('`references` holds every row listed');
+  });
+});
+
 describe('find_references on the xref route — only the rows and what the fields say are left out', () => {
   it('keeps every other line of the text', async () => {
     vi.resetModules();
