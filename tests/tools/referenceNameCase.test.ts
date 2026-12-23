@@ -16,7 +16,13 @@ import { findCocExtensionsTool } from '../../src/tools/knowledge/findCocExtensio
 import { menuItemInfoTool } from '../../src/tools/readers/menuItemInfo';
 import { securityArtifactInfoTool } from '../../src/tools/readers/securityArtifactInfo';
 import { securityChainFromIndex, securityCoverageInfoTool } from '../../src/tools/readers/securityCoverageInfo';
+import { getSecurityPolicyInfoTool } from '../../src/tools/readers/securityPolicyInfo';
+import { getFormPatternsTool, handleGetFormPatterns } from '../../src/tools/knowledge/getFormPatterns';
+import { resolveBestEdt } from '../../src/tools/smart/generateSmartTable';
 import { extensionContributes } from '../../src/tools/write/extensionTargets';
+import { indexedTableFieldStatus } from '../../src/tools/write/queryFieldOp';
+import { resolveXppReferences } from '../../src/tools/write/resolveReferences';
+import { resolveEdtRelations } from '../../src/tools/xml/edtRelationResolver';
 import type { XppServerContext } from '../../src/types/context';
 
 let index: XppSymbolIndex;
@@ -131,5 +137,61 @@ describe('references that differ from the object only in case', () => {
     });
     expect(text).toContain('1 privilege(s)');
     expect(text).toContain('Total entry points covered: 1');
+  });
+
+  describe('single lookups', () => {
+    beforeEach(() => {
+      index.db.exec(`
+        INSERT INTO symbols (name, type, file_path, model) VALUES ('ContosoTable', 'table', 'ContosoTable.xml', 'ContosoCore');
+        INSERT INTO symbols (name, type, parent_name, file_path, model) VALUES ('Own', 'field', 'ContosoTable', 'ContosoTable.xml', 'ContosoCore');
+        INSERT INTO form_datasources (form_name, datasource_name, table_name, model) VALUES ('ContosoTableForm', 'Ds', 'contosoTABLE', 'ContosoCore');
+        INSERT INTO edt_metadata (edt_name, reference_table, model) VALUES ('ContosoTableId', 'ContosoTable', 'ContosoCore');
+        INSERT INTO extension_metadata (extension_name, extension_type, base_object_name, added_fields, model)
+          VALUES ('contosoTABLE.Extension', 'table-extension', 'contosoTABLE', '["Added"]', 'ContosoExt');
+        INSERT INTO security_policies (policy_name, primary_table, model) VALUES ('ContosoPolicy', 'contosoTABLE', 'ContosoCore');
+        INSERT INTO menu_item_targets (menu_item_name, menu_item_type, target_object, model) VALUES ('ContosoTargetOnly', 'display', 'ContosoTableForm', 'ContosoCore');
+      `);
+    });
+
+    it('forms that use a table', async () => {
+      const result = await handleGetFormPatterns({ tableName: 'ContosoTable' }, index);
+      expect(result.content[0].text).toContain('ContosoTableForm');
+    });
+
+    it('forms on the same table in a pattern recommendation', async () => {
+      const text = await ask(getFormPatternsTool as Tool, {
+        recommend: { purpose: 'setup', tableName: 'ContosoTable' },
+      });
+      expect(text).toMatch(/Forms already using.*ContosoTableForm/);
+    });
+
+    it('the relation of an EDT', async () => {
+      expect(await resolveEdtRelations(['contosoTABLEid'], index.getReadDb())).toMatchObject({
+        contosoTABLEid: { table: 'ContosoTable' },
+      });
+    });
+
+    it('an EDT named like a field', () => {
+      expect(resolveBestEdt('contosoTABLEid', index.getReadDb())).toBe('ContosoTableId');
+    });
+
+    it('a field that a table extension adds', () => {
+      expect(indexedTableFieldStatus(index.getReadDb(), 'ContosoTable', 'Added')).toBe('yes');
+      expect(indexedTableFieldStatus(index.getReadDb(), 'ContosoTable', 'Missing')).toBe('no');
+    });
+
+    it('a security policy', async () => {
+      expect(await ask(getSecurityPolicyInfoTool as Tool, { policyName: 'CONTOSOpolicy' })).toContain('ContosoPolicy');
+    });
+
+    it('a menu item in X++ code', () => {
+      const unknown = (name: string) =>
+        resolveXppReferences(`class ContosoRun { void run() { str s = menuItemDisplayStr(${name}); } }`, {
+          db: index.getReadDb(),
+          getLabelById: () => [],
+        } as never).violations.map(v => v.identifier);
+      expect(unknown('CONTOSOtargetonly')).toEqual([]);
+      expect(unknown('ContosoNoSuchItem')).toHaveLength(1);
+    });
   });
 });

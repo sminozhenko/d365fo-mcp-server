@@ -620,8 +620,8 @@ export class XppSymbolIndex {
       for (const c of connections) c.close();
       if (!/database is locked/i.test(String(e))) throw e;
       throw new Error(
-        `The symbol index ${this.dbPath} is locked: another server or an index build has been writing to it for more than ` +
-        `${Math.round(lockWaitMs / 1000)} s. Restart this server when that is done.`, { cause: e });
+        `The symbol index is locked (${this.dbPath} or ${this.labelsDbPath}): another server or an index build has been ` +
+        `writing to it for more than ${Math.round(lockWaitMs / 1000)} s. Restart this server when that is done.`, { cause: e });
     }
   }
 

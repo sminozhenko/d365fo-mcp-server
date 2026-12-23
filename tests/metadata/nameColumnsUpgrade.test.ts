@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { isCorruptDatabaseError } from '../../src/database/corruption';
 import { Database } from '../../src/database/sqlite';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 
@@ -268,6 +269,58 @@ describe('opening a database with case-sensitive name columns', () => {
     expect(allRows(db)).toEqual(rows);
     expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length);
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*__*'`).all()).toEqual([]);
+  });
+
+  it('keeps a damaged file: it is not one to replace with an empty index', () => {
+    createOldDatabase();
+    const raw = openRaw();
+    const insert = raw.prepare(
+      `INSERT INTO extension_metadata (extension_name, extension_type, base_object_name, model) VALUES (?, 'class-extension', 'ContosoOrder', 'ContosoExt')`,
+    );
+    raw.transaction(() => {
+      for (let i = 0; i < 5000; i++) insert.run(`ContosoOrder${i}_Extension`);
+    })();
+    const pageSize = Number(raw.pragma('page_size', { simple: true }));
+    raw.close();
+    // Overwrite one leaf page (type 0x0d) that holds rows of the table.
+    const bytes = fs.readFileSync(dbPath);
+    const pages = Array.from({ length: bytes.length / pageSize }, (_, n) =>
+      bytes.subarray(n * pageSize, (n + 1) * pageSize),
+    );
+    const leaf = pages.reverse().find(page => page[0] === 0x0d && page.includes('class-extension'));
+    leaf!.fill(0xff);
+    fs.writeFileSync(dbPath, bytes);
+
+    let error: unknown;
+    try {
+      openIndex();
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).toMatch(/damaged.*xpp\.db.*build it again/s);
+    // index.ts deletes the database when this says true.
+    expect(isCorruptDatabaseError(error)).toBe(false);
+    expect(isCorruptDatabaseError(new Error('database disk image is malformed'))).toBe(true);
+  });
+
+  it('drops a column that the current definition does not have', () => {
+    createOldDatabase(`${OLD_SCHEMA}\nALTER TABLE menu_item_targets ADD COLUMN retired TEXT;`);
+    const db = openIndex().getReadDb();
+    expect(stillOld(db)).toEqual([]);
+    expect(db.prepare('SELECT id, menu_item_name FROM menu_item_targets').all()).toEqual([
+      { id: 5, menu_item_name: 'ContosoOrder' },
+    ]);
+  });
+
+  it('names the labels database too when a lock stops the start', () => {
+    createOldDatabase();
+    openIndex().close();
+    const holder = new Database(path.join(dir, 'labels.db'));
+    open.push(holder);
+    holder.exec('BEGIN IMMEDIATE');
+    expect(
+      () => new XppSymbolIndex(dbPath, path.join(dir, 'labels.db'), { backgroundIndexBuilds: false, lockWaitMs: 50 }),
+    ).toThrow(/labels\.db/);
   });
 
   it('says which file is locked when another server keeps the write lock, and upgrades later', () => {

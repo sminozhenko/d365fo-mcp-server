@@ -11,6 +11,7 @@
  * NOCASE column on the left the join cannot use the index on symbols and scans the table.
  */
 
+import { isCorruptDatabaseError } from '../database/corruption.js';
 import type Database from '../database/sqlite.js';
 import { log } from '../utils/terminalUi.js';
 
@@ -316,6 +317,15 @@ export function upgradeNameColumns(db: Database): void {
         /* SQLite already rolled back; report the first error */
       }
     }
+    // Not SQLite's wording for a damaged file: index.ts replaces such a database with an
+    // empty one, and an index that only its upgrade cannot read is too much to lose.
+    if (isCorruptDatabaseError(e)) {
+      throw new Error(
+        `The symbol index is damaged and could not be upgraded: ${db.name}. ` +
+          'The file was not changed. Delete it and build it again (npm run index-metadata).',
+        { cause: e },
+      );
+    }
     throw new Error(
       `The symbol index could not be upgraded (its name columns must ignore case); nothing was changed. ${e instanceof Error ? e.message : e}`,
       { cause: e },
@@ -327,7 +337,11 @@ export function upgradeNameColumns(db: Database): void {
 function replaceTable(db: Database, t: ReferenceTable): number {
   const copy = `${t.name}__new`;
   db.exec(`CREATE TABLE ${copy} (${t.columns}\n);`);
-  const columns = (db.pragma(`table_info(${t.name})`) as Array<{ name: string }>).map(c => c.name).join(', ');
+  const columnsOf = (table: string) => (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map(c => c.name);
+  const current = new Set(columnsOf(copy));
+  const columns = columnsOf(t.name)
+    .filter(c => current.has(c))
+    .join(', ');
   // Two rows whose keys differ only in case are one row now; the newest wins.
   const newestOnly = t.unique
     ? `WHERE id IN (SELECT MAX(id) FROM ${t.name} GROUP BY ${t.unique.columns
