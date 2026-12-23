@@ -849,7 +849,7 @@ export async function tryBridgeReferences(
 
       // Top callers
       if (sortedCallers.length > 0) {
-        out += `## 🔝 Top Callers\n\n`;
+        out += `## 🔝 Top Callers${sampled ? ' (in the rows returned)' : ''}\n\n`;
         for (const [caller, count] of sortedCallers) {
           out += `- **${caller}** (${count} call(s))\n`;
         }
@@ -870,11 +870,14 @@ export async function tryBridgeReferences(
       }
 
       const others = 'pass `referencedFrom` ("code" or "metadata") or narrow the target (`Owner.member`)';
+      // "50 of the 1000 rows returned" alone read as if 1000 were the `limit`.
+      const returned = `${refs.count} rows returned` +
+        (codeRows.length > 0 && metadataRows.length > 0 ? ` (${codeRows.length} from code, ${metadataRows.length} from metadata)` : '');
       if (fit.fitted) {
-        out += `> ⚠️ ${listed} of the ${refs.count} rows returned fit in this reply. There is no paging: to see ` +
+        out += `> ⚠️ ${listed} of the ${returned} fit in this reply. There is no paging: to see ` +
           `others, ${others}. A lower \`limit\` only shortens this list.\n`;
       } else if (listed < refs.count) {
-        out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. ` + (fit.max < refs.count
+        out += `> ⚠️ ${listed} of the ${returned} are listed. ` + (fit.max < refs.count
           ? `${fit.max > listed ? `\`limit\` can list up to ${fit.max}, no more fit in a reply` : 'No more fit in a reply'}; to see others, ${others}.\n`
           : `Raise \`limit\` (up to ${refs.count} here) to list more.\n`);
       }

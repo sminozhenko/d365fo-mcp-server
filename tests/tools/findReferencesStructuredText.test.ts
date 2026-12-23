@@ -275,7 +275,7 @@ describe('find_references on the xref route — only the rows and what the field
       expect.stringMatching(/^\*\*Total:\*\* 56403 reference\(s\) found \(showing \d+\)$/),
       '_Source: C# bridge (DYNAMICSXREFDB) — X++ code and declarative metadata references_',
       '- From X++ code: 21679 · from declarative metadata: 34724',
-      '## 🔝 Top Callers',
+      '## 🔝 Top Callers (in the rows returned)',
       '## 📍 References',
     ]);
     expect(kept).toContain('fit in this reply');

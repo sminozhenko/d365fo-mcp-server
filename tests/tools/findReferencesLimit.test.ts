@@ -84,7 +84,7 @@ describe('find_references — limit is validated', () => {
     const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 5000 });
     expect(rowLines(text)).toBeGreaterThan(50);
     expect(text).toContain(`(showing ${rowLines(text)})`);
-    expect(text).toContain(`${rowLines(text)} of the 500 rows returned fit in this reply`);
+    expect(text).toContain(`${rowLines(text)} of the 500 rows returned (334 from code, 166 from metadata) fit in this reply`);
     expect(text).not.toContain('Raise `limit`');
   });
 });
@@ -99,7 +99,7 @@ describe('find_references — the reply counts the rows it lists', () => {
 
   it('names the rows returned and the rows listed apart in the footer', async () => {
     const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 20 });
-    expect(text).toContain('20 of the 500 rows returned are listed');
+    expect(text).toContain('20 of the 500 rows returned (334 from code, 166 from metadata) are listed');
     // Not "up to 500": the reply cap stops the list long before that.
     const most = Number(/`limit` can list up to (\d+), no more fit in a reply/.exec(text)?.[1]);
     expect(most).toBeGreaterThan(5);
