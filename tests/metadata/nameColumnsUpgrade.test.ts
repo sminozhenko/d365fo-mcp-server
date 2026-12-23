@@ -155,6 +155,20 @@ describe('name columns of a new database', () => {
     expect(undecided).toEqual([]);
   });
 
+  it('belong to tables that no trigger, view or foreign key refers to', () => {
+    // The upgrade replaces the tables: a trigger would be lost, a view would make it fail.
+    const db = openIndex().getReadDb();
+    const names = new RegExp(`\\b(${TABLES.join('|')})\\b`);
+    const objects = db
+      .prepare(`SELECT type, name, sql FROM sqlite_master WHERE type IN ('trigger', 'view', 'table')`)
+      .all() as Array<{ type: string; name: string; sql: string | null }>;
+    const referring = objects.filter(o =>
+      names.test(o.type === 'table' ? (/\bREFERENCES\b.*/is.exec(o.sql ?? '')?.[0] ?? '') : (o.sql ?? '')),
+    );
+    expect(referring.map(o => o.name)).toEqual([]);
+    expect(objects.some(o => o.type === 'trigger')).toBe(true); // the query does see triggers
+  });
+
   it('are never joined to symbols, whose case-sensitive index such a join cannot use', () => {
     const joined: string[] = [];
     const tables = TABLES.join('|');
@@ -264,7 +278,7 @@ describe('opening a database with case-sensitive name columns', () => {
     const rows = allRows(raw);
     raw.close();
 
-    expect(openIndex).toThrow(/could not be upgraded.*nothing was changed.*NOT NULL/s);
+    expect(openIndex).toThrow(/could not be upgraded.*nothing was changed.*NOT NULL.*Restart.*build it again/s);
     const db = openRaw();
     expect(allRows(db)).toEqual(rows);
     expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length);

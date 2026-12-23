@@ -94,7 +94,8 @@ function upgradeNameColumns(db: Database): void {
       );
     }
     throw new Error(
-      `The symbol index could not be upgraded (its name columns must ignore case); nothing was changed. ${e instanceof Error ? e.message : e}`,
+      `The symbol index could not be upgraded (its name columns must ignore case); nothing was changed: ${e instanceof Error ? e.message : e}. ` +
+        `Restart this server. If it fails again, delete ${db.name} and build it again (npm run index-metadata).`,
       { cause: e },
     );
   }
