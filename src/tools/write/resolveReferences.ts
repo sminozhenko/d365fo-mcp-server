@@ -360,8 +360,8 @@ function findMethod(
 ): MethodRow | undefined {
   if (depth > 10) return undefined;
   try {
-    // Canonicalize the owner once (exact probe + FTS fallback) so every probe
-    // below stays BINARY on idx_parent_type_name / idx_em_base — the former
+    // Canonicalize the owner once (exact probe + FTS fallback) so the probe of
+    // `symbols` stays BINARY on idx_parent_type_name — the former
     // `parent_name = ? COLLATE NOCASE` shape scanned all 627k method rows.
     const ownerHit = lookupSymbolNocase(deps.db, ownerName);
     const owner = ownerHit?.name ?? ownerName;

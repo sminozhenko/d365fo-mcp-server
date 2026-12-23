@@ -270,13 +270,18 @@ export function createReferenceIndexes(db: Database): void {
   for (const t of REFERENCE_TABLES) db.exec(indexSql(t));
 }
 
+const nameColumnsOf = (t: ReferenceTable): string[] =>
+  t.columns
+    .split('\n')
+    .filter(line => line.includes(NAME))
+    .map(line => line.trim().split(' ')[0]);
+
 /** The tables whose name columns still tell two spellings of a name apart. */
 function caseSensitiveTables(db: Database): ReferenceTable[] {
   const definition = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`);
   return REFERENCE_TABLES.filter(t => {
     const { sql } = definition.get(t.name) as { sql: string };
-    const nameColumns = [...t.columns.matchAll(/(\w+) TEXT COLLATE NOCASE/g)].map(m => m[1]);
-    return nameColumns.some(c => !new RegExp(`\\b${c}\\s+TEXT\\s+COLLATE\\s+NOCASE`, 'i').test(sql));
+    return nameColumnsOf(t).some(c => !sql.includes(`${c} ${NAME}`));
   });
 }
 
@@ -346,7 +351,7 @@ function replaceTable(db: Database, t: ReferenceTable): number {
   const newestOnly = t.unique
     ? `WHERE id IN (SELECT MAX(id) FROM ${t.name} GROUP BY ${t.unique.columns
         .split(', ')
-        .map(c => `${c} COLLATE ${c === 'model' ? 'BINARY' : 'NOCASE'}`)
+        .map(c => `${c} COLLATE ${nameColumnsOf(t).includes(c) ? 'NOCASE' : 'BINARY'}`)
         .join(', ')})`
     : '';
   db.exec(`

@@ -1569,19 +1569,9 @@ function extendedDataTypeOfField(tableXml: string, fieldName: string): string | 
  */
 export function resolveBestEdt(fieldName: string, db: any, ctx?: EdtResolutionContext): string {
   try {
-    // Exact-case probe on idx_edt_metadata_name; a differently-cased name is
-    // canonicalized through the symbols index (edt_metadata has no FTS) — the
-    // former `= ? COLLATE NOCASE` shape scanned the whole table.
-    const edtExactStmt = db.prepare(
+    const exact = db.prepare(
       `SELECT edt_name FROM edt_metadata WHERE edt_name = ? LIMIT 1`
-    );
-    let exact = edtExactStmt.get(fieldName) as { edt_name: string } | undefined;
-    if (!exact) {
-      const canonical = lookupSymbolNocase(db, fieldName, ['edt'])?.name;
-      if (canonical && canonical !== fieldName) {
-        exact = edtExactStmt.get(canonical) as { edt_name: string } | undefined;
-      }
-    }
+    ).get(fieldName) as { edt_name: string } | undefined;
     if (exact) return exact.edt_name;
 
     // A field of this name in the target model outranks every name-based guess.

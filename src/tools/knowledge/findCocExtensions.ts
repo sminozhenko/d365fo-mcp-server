@@ -33,10 +33,9 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     const rdb = context.symbolIndex.getReadDb();
     const methodName = args.methodName;
 
-    // Canonicalize the caller's name once, up front: every probe below matches
-    // base_object_name/extends_class BINARY (so it stays on-index), and the
-    // bridge's IMetadataProvider matches by exact AOT name too — so a mis-cased
-    // name must be resolved before either is consulted, not after.
+    // Canonicalize the caller's name once, up front: `symbols.extends_class` below and the
+    // bridge's IMetadataProvider match the exact AOT name, so a mis-cased name must be
+    // resolved before either is consulted, not after.
     const canonical = canonicalSymbolName(rdb, args.className, COC_BASE_TYPES);
     const className = canonical ?? args.className;
 

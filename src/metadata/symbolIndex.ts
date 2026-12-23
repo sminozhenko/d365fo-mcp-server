@@ -455,7 +455,7 @@ export class XppSymbolIndex {
     this.labelsDbPath = labelPath;
     this.labelsDb = new Database(labelPath);
 
-    this.initializeOrExplain(options.lockWaitMs ?? 30_000);
+    this.initializeWithLockWait(options.lockWaitMs ?? 30_000);
 
     // Skip pool for :memory: — each new connection would be a separate empty DB.
     if (dbPath !== ':memory:') {
@@ -607,14 +607,13 @@ export class XppSymbolIndex {
    * Set up the connections and the schema, waiting up to `lockWaitMs` for a server that is
    * writing to the same file. A failure closes the files and names the likely cause.
    */
-  private initializeOrExplain(lockWaitMs: number): void {
+  private initializeWithLockWait(lockWaitMs: number): void {
     const connections = [this.db, this.labelsDb];
     try {
       for (const c of connections) c.pragma(`busy_timeout = ${lockWaitMs}`);
       this.configureConnections();
       this.initializeDatabase();
-      // Without a busy_timeout the writer fails immediately (SQLITE_BUSY) whenever
-      // a WAL checkpoint races with an active reader; retry for up to 5s instead.
+      // Everyday writes wait up to 5 s, e.g. for a WAL checkpoint that races with a reader.
       for (const c of connections) c.pragma('busy_timeout = 5000');
     } catch (e) {
       for (const c of connections) c.close();
@@ -973,9 +972,7 @@ export class XppSymbolIndex {
       CREATE INDEX IF NOT EXISTS idx_ps_node_prop ON property_stats(node_type, property);
     `);
 
-    // Extension metadata
-
-    // Migrate old indexes once: retain the latest duplicate binding.
+    // Databases older than idx_mm_binding can hold a map_mappings binding twice: keep the latest.
     if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_mm_binding'").get()) {
       this.db.transaction(() => {
         this.db.exec(`
