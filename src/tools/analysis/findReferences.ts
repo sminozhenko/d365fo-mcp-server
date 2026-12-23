@@ -4,7 +4,7 @@
  * Critical for understanding impact before making changes
  */
 
-import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { answerNotes, STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -33,12 +33,16 @@ import { findReferencesTool as findReferencesToolSchema } from '../../server/too
 // types, the index fallback), and refusing it would break calls that worked.
 const LIMIT_RANGE = 'must be a whole number, 1 or more';
 
+// Names go into headings of the reply: a line break in one could add a line that reads as
+// the server's own note. Line breaks around a name are trimmed.
+const singleLine = () => z.string().trim().regex(/^[^\r\n]*$/, 'must be a single line');
+
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
-  targetName: z.string().optional().describe('Name of the target. For a precise, type-scoped method where-used, qualify it as "Owner.method" (e.g. "SalesTable.initFromSalesQuotationTable") or pass an AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"). A bare method name matches that name on every type. For a label, pass the label id ("@WAX2194" or "@LabelFile:LabelId").'),
-  name: z.string().optional().describe('Alias for targetName.'),
+  targetName: singleLine().optional().describe('Name of the target. For a precise, type-scoped method where-used, qualify it as "Owner.method" (e.g. "SalesTable.initFromSalesQuotationTable") or pass an AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"). A bare method name matches that name on every type. For a label, pass the label id ("@WAX2194" or "@LabelFile:LabelId").'),
+  name: singleLine().optional().describe('Alias for targetName.'),
   targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
-  ownerName: z.string().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
+  ownerName: singleLine().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
   // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
   // fractional one failed in SQLite, which the FTS fallback reported as no rows.
@@ -145,7 +149,7 @@ function extensionClassesDeclaring(db: any, ownerName: string, memberName: strin
   try {
     rows = db.prepare(
       `SELECT extension_name, added_methods FROM extension_metadata
-       WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'`,
+       WHERE base_object_name = ? AND extension_type = 'class-extension'`,
     ).all(ownerName);
   } catch {
     return []; // extension_metadata not built
@@ -485,7 +489,9 @@ export async function findReferencesTool(
   // The xref reply is sized to the reply cap, less room for the placements, so
   // the cap cuts neither.
   const cap = getCapForTool('find_references');
-  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - (placements?.text.length ?? 0);
+  // The room is taken as `notes`, the larger form of the placements.
+  const placementsSize = placements ? JSON.stringify(answerNotes(placements.text)).length : 0;
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize;
   const result: any = await findReferencesCore(request, context, mode, budget);
   if (!placements) return result;
   const first = result?.content?.[0];
@@ -540,7 +546,7 @@ async function findReferencesCore(
     // declarative metadata (captions, field/EDT labels), not X++ code.
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom);
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget);
       if (outcome.status === 'ok') return outcome.result;
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
@@ -953,12 +959,21 @@ async function findReferencesCore(
       ],
       structuredContent: {
         source: 'index-scan',
+        // The rows `references` carries: the text can list more of them than the data does.
+        listed: Math.min(limitedReferences.length, STRUCTURED_LIST_CAP),
+        ...(limitedReferences.length > 0 ? {
+          returnedByType: Object.fromEntries(
+            Object.entries(groupByReferenceType(limitedReferences)).map(([type, refs]) => [type, refs.length])),
+          // The rows of the data give the callers, unless the text lists more rows.
+          ...(limitedReferences.length > STRUCTURED_LIST_CAP ? { topCallers: summary.topCallers.slice(0, 10) } : {}),
+        } : {}),
         references: limitedReferences.slice(0, STRUCTURED_LIST_CAP).map(r => ({
           file: r.file,
           model: r.model,
           ...(r.line ? { line: r.line } : {}),
           ...(r.caller ? { caller: r.caller } : {}),
           referenceType: r.referenceType,
+          ...(includeContext && r.context ? { context: r.context } : {}),
         })),
       },
     };
@@ -1477,10 +1492,8 @@ interface FormsUsingTable {
 /**
  * Forms with a datasource on `tableName`, from the index's form_datasources.
  *
- * COLLATE NOCASE on purpose: some rows store a mis-cased table_name (a form's XML names
- * the table as the author typed it), and a BINARY match on the canonical name misses
- * them. Any failure — an old database, a stub DB — reads as "not indexed", never as a
- * confident zero.
+ * Any failure — an old database, a stub DB — reads as "not indexed", never as a confident
+ * zero.
  */
 function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUsingTable {
   const none: FormsUsingTable = { indexed: false, total: 0, rows: [] };
@@ -1490,14 +1503,14 @@ function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUs
     const rows = db.prepare(
       `SELECT form_name, model, group_concat(datasource_name) AS datasources
          FROM form_datasources
-        WHERE table_name = ? COLLATE NOCASE
+        WHERE table_name = ?
         GROUP BY form_name, model
         ORDER BY form_name
         LIMIT ?`,
     ).all(tableName, limit) as FormsUsingTable['rows'];
     const count = db.prepare(
       `SELECT COUNT(*) AS n FROM (
-         SELECT 1 FROM form_datasources WHERE table_name = ? COLLATE NOCASE GROUP BY form_name, model)`,
+         SELECT 1 FROM form_datasources WHERE table_name = ? GROUP BY form_name, model)`,
     ).get(tableName) as { n?: number } | undefined;
     return { indexed: true, total: count?.n ?? rows.length, rows };
   } catch {
