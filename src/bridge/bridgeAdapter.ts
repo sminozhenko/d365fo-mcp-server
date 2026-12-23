@@ -754,20 +754,26 @@ export async function tryBridgeReferences(
     // exact, at most all but the rows kept.
     const totalIsExact = !capped && !totalCapped;
     const otherRows = merged.length - kept.length;
-    const otherCount = !partial ? `${otherRows}` : totalIsExact ? `Between ${otherRows} and ${allTotal - kept.length}` : `${otherRows}+`;
+    const otherCount = !partial ? `${otherRows}` : totalIsExact ? `Between ${otherRows} and ${allTotal - kept.length}` : `At least ${otherRows}`;
     const labelTotal = `${allTotal}${totalIsExact ? '' : '+'}`;
     const others = `${otherCount} ${otherSide} not listed (referencedFrom: ${from}).`;
+    // One side of a label whose rows did not all come back: "at least", not "5+", which
+    // reads as rows held back.
+    const found = from !== 'all' && partial
+      ? `at least ${kept.length} reference(s) found (${kept.length} in the ${merged.length} rows returned` +
+        `${totalIsExact ? `, at most ${allTotal - otherRows}` : ''})`
+      : `${from === 'all' ? labelTotal : kept.length} reference(s) found`;
     if (kept.length === 0) {
       const unseen = partial ? ` Only ${merged.length} of the label's ${labelTotal} references were returned, so there may be some.` : '';
       return { status: 'ok', result: { content: [{ type: 'text', text:
-        `# References to label \`${label}\`\n\n**Total:** 0${partial ? '+' : ''} reference(s) found\n` +
+        `# References to label \`${label}\`\n\n**Total:** ${found}\n` +
         `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
         `${others}${unseen}\n` }] } };
     }
     const totals: XrefTotals = from === 'all'
       ? { total: allTotal, metadataTotal: partial ? undefined : returnedMetadata, lowerBound: capped || totalCapped }
       : { total: kept.length, metadataTotal: from === 'metadata' ? kept.length : 0, lowerBound: partial };
-    const answer = labelAnswer(kept, label, xrefSourceLabel(bridge), from, totals,
+    const answer = labelAnswer(kept, label, xrefSourceLabel(bridge), from, totals, found,
       partial ? { returned: merged.length, of: labelTotal } : null, from === 'all' ? undefined : others);
     return { status: 'ok', result: fitAnswer(answer, limit, kept.length, budget) };
   }
@@ -1085,14 +1091,14 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
  */
 function labelAnswer(
   references: BridgeReferenceInfo[], label: string, source: string, from: ReferencedFrom, totals: XrefTotals,
-  partial: { returned: number; of: string } | null, filterNote?: string,
+  found: string, partial: { returned: number; of: string } | null, filterNote?: string,
 ): (rows: number, fit: Fit) => ToolResult {
   type LabelRefRow = ParsedLabelSource & { ref: BridgeReferenceInfo };
   const parsed: LabelRefRow[] = references.map(ref => ({ ...parseLabelSource(ref.sourcePath), ref }));
-  const total = `${totals.total}${totals.lowerBound ? '+' : ''}`;
+  const total = !totals.lowerBound ? `${totals.total}` : from === 'all' ? `${totals.total}+` : `at least ${totals.total}`;
   return (rows, fit) => {
     let out = `# References to label \`${label}\`\n\n`;
-    out += `**Total:** ${total} reference(s) found\n`;
+    out += `**Total:** ${found}\n`;
     out += filterNote
       ? `_Source: ${source}_\n\n> ${filterNote}\n\n`
       : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;

@@ -119,10 +119,10 @@ export function referencesHeaderFacts(text: string): { searched?: boolean; total
   const target = /^# References to (?:label )?`([^`]+)`/m.exec(text);
   if (target) facts.target = target[1];
   if (/NOT a count of zero|were NOT searched/.test(text)) facts.searched = false;
-  const total = /^\*\*Total(?: References Found)?:\*\* (\d+)(\+)?/m.exec(text);
+  const total = /^\*\*Total(?: References Found)?:\*\* (at least )?(\d+)(\+)?/m.exec(text);
   if (total) {
-    facts.total = Number(total[1]);
-    if (total[2]) facts.totalIsLowerBound = true;
+    facts.total = Number(total[2]);
+    if (total[1] || total[3]) facts.totalIsLowerBound = true;
     if (facts.searched === undefined) facts.searched = true;
   }
   return facts;

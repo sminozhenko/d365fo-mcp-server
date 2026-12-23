@@ -647,8 +647,9 @@ those are called out explicitly below.
   returns at most 500 rows for a label, with the exact count beside them. A label lookup
   ignored that count and gave the number of rows returned as the total. It now gives the
   exact count and says when the rows and the counts by type cover only the rows returned.
-  With `referencedFrom` the count is then marked as a lower bound (`5+`) and the other side
-  is given as a range, because the lookup does not count the two sides of a label apart.
+  With `referencedFrom` the count is then given as a lower bound with its maximum ("at least
+  5 reference(s) found (5 in the 500 rows returned, at most 974)") and the other side as a
+  range, because the lookup does not count the two sides of a label apart.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the

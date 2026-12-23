@@ -14,7 +14,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { findReferencesTool, resolveLabelTarget } from '../../src/tools/analysis/findReferences';
 import { tryBridgeReferences } from '../../src/bridge/bridgeAdapter';
-import { structuredSize } from '../../src/utils/structuredOutput';
+import { referencesHeaderFacts, structuredSize } from '../../src/utils/structuredOutput';
 import type { BridgeClient } from '../../src/bridge/bridgeClient';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
@@ -155,12 +155,14 @@ describe('tryBridgeReferences — label formatting', () => {
 
   it('gives a lower bound for one side when only some of the rows came back', async () => {
     const code = await lookup(labelBridge(2100), 'code');
-    expect(code.content[0].text).toContain('**Total:** 3+ reference(s) found');
+    expect(code.content[0].text).toContain('**Total:** at least 3 reference(s) found (3 in the 7 rows returned, at most 2096)');
     expect(code.content[0].text).toContain('Between 4 and 2097 from declarative metadata not listed');
     expect(code.content[0].text).toContain('from code and metadata together, before the code-only filter');
     expect(code.structuredContent).toMatchObject({ total: 3, totalIsLowerBound: true });
     const none = await lookup(labelBridge(2100, SAMPLE_REFS.filter(r => !r.sourcePath.startsWith('/'))), 'code');
-    expect(none.content[0].text).toContain('**Total:** 0+ reference(s) found');
+    expect(none.content[0].text).toContain('**Total:** at least 0 reference(s) found (0 in the 4 rows returned, at most 2096)');
+    // This answer has no data of its own: total and the lower bound are read from its header.
+    expect(referencesHeaderFacts(none.content[0].text)).toMatchObject({ total: 0, totalIsLowerBound: true, searched: true });
     expect(none.content[0].text).toContain('there may be some');
   });
 
