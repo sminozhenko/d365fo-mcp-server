@@ -43,7 +43,7 @@ const call = (handler: CallHandler, targetName = 'CustTable') =>
 const row = (i: number) => `- **ContosoLedgerJournalPostingController${i}.validate**:${100 + i} [ContosoExt] (call)`;
 
 /** An xref-shaped answer: header, notes, summary, rows block, footer. */
-function xrefAnswer(rows: number, listed = rows) {
+function xrefAnswer(rows: number) {
   const text = [
     '# References to `CustTable`',
     '',
@@ -69,8 +69,8 @@ function xrefAnswer(rows: number, listed = rows) {
     content: [{ type: 'text', text }],
     structuredContent: {
       source: 'xref',
-      listed,
-      references: Array.from({ length: Math.min(rows, listed) }, (_, i) => ({
+      listed: rows,
+      references: Array.from({ length: rows }, (_, i) => ({
         caller: `ContosoLedgerJournalPostingController${i}.validate`,
         path: `/Classes/C${i}`,
         line: 100 + i,
@@ -164,6 +164,7 @@ describe('find_references through the dispatcher — structuredContent.sections'
       next.result = withCallers(total, count);
       return said((await call(handler, name)).structuredContent).includes('ContosoPosting.run');
     };
+    // A name of its own per call, or the second and third are answered as duplicates.
     expect(await callers('ContosoA', 21679, 12)).toBe(true);
     expect(await callers('ContosoB', 21679, 1)).toBe(false);
     expect(await callers('ContosoC', 3, 3)).toBe(false);
@@ -182,13 +183,39 @@ describe('find_references through the dispatcher — structuredContent.sections'
     expect(said(result.structuredContent)).toContain(row(39));
   });
 
-  it('keeps the rows when the answer has none as data (a label lookup)', async () => {
+  it('keeps the rows when the answer has none as data (the label disk scan)', async () => {
     const text =
       '# References to label `@SYS7149`\n\n**Total:** 223 reference(s) found\n\n## Forms (2)\n- ContosoForm1\n- ContosoForm2\n';
     next.result = { content: [{ type: 'text', text }] };
     const sc = (await call(await buildHandler(), '@SYS7149')).structuredContent;
     expect(sc.total).toBe(223);
     expect(sc.sections[1]).toEqual({ title: 'Forms (2)', lines: ['- ContosoForm1', '- ContosoForm2'] });
+  });
+
+  it('gives a real label answer as data, with nothing said twice', async () => {
+    const { tryBridgeReferences } = await import('../../src/bridge/bridgeAdapter');
+    const references = [
+      { sourcePath: '/Classes/ContosoPosting/Methods/run', sourceModule: 'ContosoExt', line: 7, column: 1 },
+      { sourcePath: 'Form/ContosoForm/FormDesign/Main/Open?Text', sourceModule: 'ContosoExt', line: 0, column: 0 },
+    ];
+    const bridge = {
+      isReady: true,
+      metadataAvailable: true,
+      xrefAvailable: true,
+      findReferences: async () => ({ count: 2, total: 900, metadataTotal: 0, references }),
+    } as any;
+    next.result = (
+      (await tryBridgeReferences(bridge, '/Labels/@SYS7149', 50, '@SYS7149', 'label', 'code')) as any
+    ).result;
+    const sc = (await call(await buildHandler(), '@SYS7149')).structuredContent;
+    expect(sc).toMatchObject({ target: '@SYS7149', total: 1, totalIsLowerBound: true, listed: 1 });
+    expect(sc.references).toHaveLength(1);
+    expect(sc.sections).toEqual([
+      { lines: ['**Total:** at least 1 reference(s) found (1 in the 2 rows returned, at most 899)'] },
+      { note: 'Between 1 and 899 from declarative metadata not listed (referencedFrom: code).' },
+      { note: expect.stringContaining("The lookup returned 2 of the label's 900 references") },
+      { title: '📊 By source object type (in the rows returned)', lines: ['- **Class**: 1 reference(s)'] },
+    ]);
   });
 
   it('carries the cut notice when the response cap cuts the text', async () => {

@@ -216,13 +216,15 @@ function withoutRepeats(sections: AnswerSection[], sc: any): AnswerSection[] {
     (line.startsWith('**Total:**') && sc.totalIsLowerBound !== true) ||
     line.startsWith('_Source: C# bridge (DYNAMICSXREFDB)') ||
     line.startsWith('- From X++ code: ');
+  const callersAddNothing = (lines: string[]) =>
+    sc.listed === sc.total || lines.every(l => l.endsWith('(1 call(s))'));
   const out: AnswerSection[] = [];
   for (const s of sections) {
     if ('note' in s) {
       out.push(s);
       continue;
     }
-    if (s.title?.startsWith('🔝') && (sc.listed === sc.total || s.lines.every(l => l.endsWith('(1 call(s))')))) continue;
+    if (s.title?.startsWith('🔝') && callersAddNothing(s.lines)) continue;
     const lines = s.lines.filter(l => !repeated(l));
     if (lines.length === 0) continue;
     out.push(s.title === undefined || s.title.startsWith('References to ') ? { lines } : { title: s.title, lines });
@@ -238,9 +240,8 @@ function withoutRepeats(sections: AnswerSection[], sc: any): AnswerSection[] {
  *
  * Nothing is sent twice: when `references` holds every row the text lists (`listed`),
  * the rows section is left out, and an xref answer also leaves out what its other fields
- * say (withoutRepeats). Otherwise, as when the answer has no rows as
- * data or carries fewer of them than the text lists, the rows stay in their section. Run
- * on the result as returned, after the cap and every appended note.
+ * say (withoutRepeats). An answer with no rows as data keeps them in their section. Run on
+ * the result as returned, after the cap and every appended note.
  */
 export function withSections(toolName: string, result: any): any {
   if (!SECTIONS_IN_STRUCTURED.has(toolName) || !result?.structuredContent || typeof result.structuredContent !== 'object') {
