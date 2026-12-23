@@ -392,6 +392,11 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A license code shows its license type.** `get_object_info` and `search` showed the text
+  `license-code` instead, for example `Module / license-code`, because the extractor overwrote
+  the type it had read from the file. They now show `Access / Number`, or only the group when
+  the file states no type. Extract the metadata and rebuild the index to correct existing entries.
+
 - **References that spell an object's name in another case are found.** X++ ignores case in
   names, the index did not: 2 of 11 extensions of `SalesFormLetter` were missing, forms with a
   menu item got "No menu items found", and the X++ checks rejected methods an extension adds.
