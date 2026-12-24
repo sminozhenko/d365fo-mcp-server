@@ -1,8 +1,9 @@
 /**
  * Which object security_info(mode="coverage") is asked about, given a name and an objectType.
  *
- * Menu items open an object, never an extension of it, so for an extension the reply
- * points to the object it extends.
+ * Menu items open an object, not an extension of it, so for an extension the reply points
+ * to the object it extends. Only a class extension can be opened itself, through its own
+ * main method; with such a menu item it is answered as a class.
  */
 
 import { lookupExtensions } from '../../utils/extensionLookup.js';
@@ -54,14 +55,25 @@ export function resolveCoverageSubject(db: DbLike, name: string, objectType: str
   return other ? { name: other.name, type: 'auto', indexed: true } : { name, type: objectType, indexed: false };
 }
 
+function opensFromMenuItem(db: DbLike, className: string): boolean {
+  try {
+    return db.prepare('SELECT 1 FROM menu_item_targets WHERE target_object = ? LIMIT 1').get(className) !== undefined;
+  } catch {
+    return false; // Databases built before the table existed.
+  }
+}
+
 /** The object that the extension called `name` extends; undefined when it is no extension. */
-function extendedObject(db: DbLike, name: string, objectType: string): ExtendedObject | undefined {
+function extendedObject(db: DbLike, name: string, objectType: string): AskedObject | ExtendedObject | undefined {
   const found = lookupExtensions(db, name);
   const ext =
     found.find(e => objectTypeOf(e.kind) === objectType) ??
     COVERED_TYPES.flatMap(type => found.filter(e => e.kind === type))[0] ??
     found[0];
   if (!ext) return undefined;
+  if (ext.kind === 'class' && opensFromMenuItem(db, ext.name)) {
+    return { name: ext.name, type: 'class', indexed: true };
+  }
 
   const extension = { name: ext.name, kind: ext.kind, covered: COVERED_TYPES.includes(ext.kind) };
   if (ext.kind !== 'class') {

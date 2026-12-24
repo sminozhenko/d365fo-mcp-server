@@ -666,10 +666,11 @@ those are called out explicitly below.
   typed in its exact case.
 
 - **`security_info(mode="coverage")` points from an extension to its base object.** Menu
-  items open the base object, never its extension, so every extension got "No menu items
-  found", also when users reach the object from the menu. The reply now says that extensions
-  can't have menu items and names the base object to ask for. For an extension of a kind the
-  mode does not trace, such as an enum, it says so.
+  items open the base object, not its extension, so an extension got "No menu items found",
+  also when users reach the object from the menu. The reply now says that extensions can't
+  have menu items and names the base object to ask for. A class extension can have one that
+  opens its own `main` method; its coverage is shown as before. For an extension of a kind
+  the mode does not trace, such as an enum, the reply says so.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the

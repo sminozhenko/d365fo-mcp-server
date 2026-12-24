@@ -57,10 +57,12 @@ function notCoveredText(name: string, kind: string, base: string): string {
 
 /**
  * Rendered for every other extension. A menu item opens the base object, so "none found"
- * would read as "users cannot reach this".
+ * would read as "users cannot reach this". A class extension could have a menu item of its
+ * own, so for that kind the reply only says that there is none.
  */
-function useBaseObjectText(base: string, type: string): string {
-  return `Extensions can't have menu items. Use the base object: ${base}${type === 'auto' ? '' : ` (${type})`}.\n`;
+function useBaseObjectText(kind: string, base: string, type: string): string {
+  const reason = kind === 'class' ? 'No menu item opens this class extension.' : "Extensions can't have menu items.";
+  return `${reason} Use the base object: ${base}${type === 'auto' ? '' : ` (${type})`}.\n`;
 }
 
 type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
@@ -123,7 +125,7 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
     const objName = subject.name;
     if (subject.extension) {
       const { name, kind, covered } = subject.extension;
-      const text = covered ? useBaseObjectText(objName, subject.type) : notCoveredText(name, kind, objName);
+      const text = covered ? useBaseObjectText(kind, objName, subject.type) : notCoveredText(name, kind, objName);
       return { content: [{ type: 'text', text }] };
     }
 

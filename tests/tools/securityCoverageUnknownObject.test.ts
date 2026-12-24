@@ -37,6 +37,11 @@ const addExtension = (name: string, type: string, base: string) =>
     model: 'ContosoExt',
   });
 
+const addTarget = (menuItem: string, target: string) =>
+  index.db
+    .prepare('INSERT INTO menu_item_targets (menu_item_name, menu_item_type, target_object, model) VALUES (?, ?, ?, ?)')
+    .run(menuItem, 'action', target, 'ContosoCore');
+
 const addPolicy = (primaryTable: string) =>
   index.db
     .prepare('INSERT INTO security_policies (policy_name, primary_table, model) VALUES (?, ?, ?)')
@@ -87,6 +92,7 @@ describe('security coverage of a name the index does not hold', () => {
 describe('security coverage of an extension', () => {
   const base = 'ContosoRentEquipmentForm';
   const useBase = (object: string) => `Extensions can't have menu items. Use the base object: ${object}.\n`;
+  const noneForClass = (object: string) => `No menu item opens this class extension. Use the base object: ${object}.\n`;
 
   it.each([undefined, 'form', 'table'])('points to the object it extends (objectType %s)', async type => {
     addExtension(`${base}.ContosoExt`, 'form-extension', base);
@@ -96,7 +102,7 @@ describe('security coverage of an extension', () => {
   it('points from a class extension to the object it extends, not to the class', async () => {
     add('ContosoRentForm_Extension', 'class');
     addExtension('ContosoRentForm_Extension', 'class-extension', base);
-    expect(await coverage('ContosoRentForm_Extension', 'class')).toBe(useBase(`${base} (form)`));
+    expect(await coverage('ContosoRentForm_Extension', 'class')).toBe(noneForClass(`${base} (form)`));
   });
 
   it('follows objectType when a form and a table extension share a name', async () => {
@@ -116,7 +122,7 @@ describe('security coverage of an extension', () => {
     add(base, 'table');
     add('ContosoRent_Extension', 'class');
     addExtension('ContosoRent_Extension', 'class-extension', base);
-    expect(await coverage('ContosoRent_Extension', type)).toBe(useBase(object));
+    expect(await coverage('ContosoRent_Extension', type)).toBe(noneForClass(object));
   });
 
   it('points from a menu item extension to the menu item', async () => {
@@ -127,8 +133,29 @@ describe('security coverage of an extension', () => {
   it('points from a class extension of a view to the view', async () => {
     add('ContosoRentView', 'view');
     addExtension('ContosoRentView_Extension', 'class-extension', 'ContosoRentView');
-    expect(await coverage('ContosoRentView_Extension')).toBe(useBase('ContosoRentView'));
+    expect(await coverage('ContosoRentView_Extension')).toBe(noneForClass('ContosoRentView'));
   });
+
+  it('points from an extension of a class to the class', async () => {
+    add('ContosoRentRun', 'class');
+    add('ContosoRentRun_Extension', 'class');
+    addExtension('ContosoRentRun_Extension', 'class-extension', 'ContosoRentRun');
+    expect(await coverage('ContosoRentRun_Extension')).toBe(noneForClass('ContosoRentRun (class)'));
+  });
+
+  it.each([undefined, 'class', 'form'])(
+    'answers a class extension that a menu item opens (objectType %s)',
+    async type => {
+      add('ContosoRentRun', 'class');
+      add('ContosoRentRun_Extension', 'class');
+      addExtension('ContosoRentRun_Extension', 'class-extension', 'ContosoRentRun');
+      addTarget('ContosoRentRunItem', 'ContosoRentRun_Extension');
+      const text = await coverage('contosorentrun_extension', type);
+      expect(text).toContain('Security coverage for: ContosoRentRun_Extension (class)\n');
+      expect(text).toContain('Exposed via 1 menu item(s)');
+      expect(text).toContain('ContosoRentRunItem');
+    },
+  );
 
   it('names a base object that is not indexed; asking for that one says unknown', async () => {
     addExtension('ContosoRentMissing.ContosoExt', 'form-extension', 'ContosoRentMissing');
@@ -155,6 +182,8 @@ describe('security coverage in an older database', () => {
     index.db.exec('DROP TABLE menu_item_targets');
     expect(await coverage('ContosoRentEquipmentFrom')).toContain('coverage unknown');
     expect(await coverage('ContosoRentLookup')).toContain('No menu items found targeting: ContosoRentLookup');
+    addExtension('ContosoRentLookup_Extension', 'class-extension', 'ContosoRentLookup');
+    expect(await coverage('ContosoRentLookup_Extension')).toContain('Use the base object: ContosoRentLookup (form)');
   });
 });
 
@@ -181,11 +210,7 @@ describe('security coverage of an indexed object', () => {
 
   it('answers a class that is no extension as a class', async () => {
     add('ContosoRentRun', 'class');
-    index.db
-      .prepare(
-        'INSERT INTO menu_item_targets (menu_item_name, menu_item_type, target_object, model) VALUES (?, ?, ?, ?)',
-      )
-      .run('ContosoRentRunItem', 'action', 'ContosoRentRun', 'ContosoCore');
+    addTarget('ContosoRentRunItem', 'ContosoRentRun');
     const text = await coverage('ContosoRentRun');
     expect(text).toContain('Security coverage for: ContosoRentRun (class)\n');
     expect(text).toContain('Exposed via 1 menu item(s)');
