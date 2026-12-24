@@ -392,6 +392,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Overwriting an existing table or menu item with `xmlContent` no longer changes
+  properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
+  the best-practice defaults of a new object: `OperationalDomain`, a
+  `SubscriberAccessLevel` that denies all six rights on a staging table, key field and
+  relation properties. Now it writes the XML and the `properties` passed with it, and
+  completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
+  and a field that is in no field group joins `AutoReport`. New objects still get all
+  defaults.
+
 - **Re-indexing a file now stores the same as a full index build.** It runs after every create
   and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
   a class extension disappeared from `search(type="class-extension")`, an edited table kept its
