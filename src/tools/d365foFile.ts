@@ -459,6 +459,13 @@ async function runModifyBatch(
       (entryParam(e, 'filePath') ?? entryParam(e, 'objectName') ?? shared.filePath ?? shared.objectName ?? '').toString().toLowerCase();
     return operations.slice(i + 1).some(e => target(e) === target(operations[i]) && is(e));
   };
+  /** Whether entry `e` puts `field` in a field group, an existing one or one it adds. */
+  const putsInFieldGroup = (e: any, field: string | undefined): boolean => {
+    const op = entryParam(e, 'operation');
+    const names: unknown = op === 'add-field-to-field-group' ? [entryParam(e, 'fieldName')]
+      : op === 'add-field-group' ? e.fieldGroupFields ?? e.params?.fieldGroupFields : [];
+    return !!field && Array.isArray(names) && names.some(n => String(n).toLowerCase() === field.toLowerCase());
+  };
   /** Files whose title-field note waits for a later entry. */
   const titleNotePending = new Set<string>();
 
@@ -486,6 +493,7 @@ async function runModifyBatch(
       peerOperations,
       batchAdvice: {
         suppressFieldGroupNote: i !== adviceIndex,
+        fieldGroupedLater: later(i, e => putsInFieldGroup(e, entryParam(entry, 'fieldName'))),
         setsReplacementKey: later(i, e => /^replacementkey$/i.test(entryParam(e, 'propertyPath') ?? '')),
         // A later entry may still change the pair: the last one judges it.
         suppressTitleFieldNote: titleSetLater,

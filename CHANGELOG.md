@@ -390,8 +390,28 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
+### Changed
+
+- **`add-field` and `add-relation` on a table complete what they add.** A new field that
+  is in no field group joins `AutoReport` (`BPErrorTableFieldNotInFieldGroup`), unless a
+  later step of the same `operations[]` groups it. A new relation gets
+  `OnDelete=Restricted` (`BPCheckMissingDeleteActions`). Pass `relationOnDelete="None"`
+  when a delete action names the relation: the compiler rejects both together. The reply
+  names what was added. Table extensions are unchanged.
+
 ### Fixed
 
+- **Overwriting an existing table or menu item with `xmlContent` no longer changes
+  properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
+  the best-practice defaults of a new object: `OperationalDomain`, a
+  `SubscriberAccessLevel` that denies all six rights on a staging table, key field and
+  relation properties. Now it writes the XML and the `properties` passed with it, and
+  completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
+  and a field that is in no field group joins `AutoReport`. New objects still get all
+  defaults.
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, also
+  when the XML already had a label, and could add that label file to the project.
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain

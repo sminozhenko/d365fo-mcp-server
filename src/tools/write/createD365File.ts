@@ -386,7 +386,8 @@ const CreateD365FileArgsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Custom XML content to write verbatim instead of generating a template. ' +
+      'Custom XML content to write instead of generating a template. A new table or menu item still gets the ' +
+      'BP defaults, named in the reply; over an existing file only new relations and new fields are completed. ' +
       'Use this in hybrid setups: call generate / generate on Azure ' +
       'to get AI-driven XML, then pass that XML here on the local Windows VM to write the file ' +
       'and add it to the VS2022 project.'
@@ -670,6 +671,16 @@ export function defaultObjectLabelText(
     .split(/[\s_]+/).filter(Boolean);
   if (words.length === 0) return undefined;
   return [words[0], ...words.slice(1).map(w => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))].join(' ');
+}
+
+/** The table-level label properties the caller's XML has no element for; the rest is not written. */
+function labelsMissingFromXml(objectType: string, properties: unknown, xml: string): Record<string, unknown> | undefined {
+  if (objectType !== 'table' || !properties || typeof properties !== 'object') return undefined;
+  const beforeCollections = xml.split(/<(?:DeleteActions|FieldGroups|Fields)[\s/>]/)[0];
+  const missing = Object.entries(properties).filter(([key]) =>
+    (key === 'label' && !/<Label>/.test(beforeCollections)) ||
+    (key === 'developerDocumentation' && !/<DeveloperDocumentation>/.test(beforeCollections)));
+  return missing.length > 0 ? Object.fromEntries(missing) : undefined;
 }
 
 /**
@@ -1501,7 +1512,8 @@ async function runCreate(
     // Judged on the text the caller passed, before it becomes a label id.
     const labelPrefixAdvice = labelPrefixNote(
       args.objectType, finalObjectName, (args.properties as Record<string, unknown> | undefined)?.label);
-    const defaultedLabel = args.autoCorrect !== false && actualModelName &&
+    // Not for xmlContent: that is the whole file, and it carries the label or leaves it out.
+    const defaultedLabel = !args.xmlContent && args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? defaultObjectLabelText(
           args.objectType, args.properties, finalObjectName, resolveObjectPrefix(actualModelName as string))
@@ -1509,11 +1521,16 @@ async function runCreate(
     if (defaultedLabel) {
       args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
     }
+    // Beside xmlContent only a table reads `properties`, and only what its XML leaves out:
+    // a label made for anything else would be used nowhere.
+    const labelProperties = args.xmlContent
+      ? labelsMissingFromXml(args.objectType, args.properties, args.xmlContent)
+      : args.properties as Record<string, unknown> | undefined;
     const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
           args.objectType,
-          args.properties as Record<string, unknown> | undefined,
+          labelProperties,
           {
             model: actualModelName as string,
             packagePath: args.packagePath,
@@ -1524,6 +1541,7 @@ async function runCreate(
           context?.symbolIndex,
         ))
       : [];
+    if (args.xmlContent && labelProperties) args.properties = { ...(args.properties as Record<string, unknown>), ...labelProperties };
     // No label file to hold it: write no label at all rather than the derived text
     // (a literal where a label id belongs). xppbp then says LabelNotDefined, honestly.
     let defaultedLabelNote = '';
@@ -2368,6 +2386,11 @@ async function runCreate(
       : applyNestedCreateValues(xmlContent, args.objectType, args.properties);
     xmlContent = nested.xml;
     let tableHonestyReport = '';
+    // xmlContent over an existing object: the defaults of a NEW object stay out of it.
+    // '' = there but unreadable, so what is new in it is not known and nothing is completed.
+    const previousXml = args.xmlContent && fileExisted
+      ? await fs.readFile(diskPath, 'utf-8').catch(() => '')
+      : undefined;
     if (args.objectType === 'table') {
       const props = args.properties as Record<string, unknown> | undefined;
       const reconciled = reconcileTableCreateProperties(
@@ -2375,6 +2398,7 @@ async function runCreate(
         props,
         // Caller xmlContent keeps its own delete actions: only the template's are ours.
         await tableBpOptions(xmlContent, props, readDbOf(context), !args.xmlContent),
+        previousXml,
       );
       xmlContent = reconciled.xml;
       tableHonestyReport = renderTableCreateHonestyReport(reconciled);
@@ -2382,6 +2406,7 @@ async function runCreate(
       // Same report slot: the BP defaults a menu item got (menuItemBpDefaults.ts).
       const r = applyMenuItemBpDefaults(xmlContent, args.properties as Record<string, unknown> | undefined, {
         allDataSourcesLocal: await menuItemFormAllLocal(xmlContent, readDbOf(context)),
+        withDefaults: previousXml === undefined,
       });
       xmlContent = r.xml;
       tableHonestyReport = renderMenuItemBpNote(r);

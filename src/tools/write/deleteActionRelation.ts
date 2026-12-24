@@ -60,7 +60,7 @@ export async function checkDeleteActionRelation(
       `• Keep the delete action: clear the relation's OnDelete, then repeat this call —\n` +
       `  d365fo_file(action="modify", objectType="table", objectName="${relatedTable}", operation="add-relation", ` +
       `params={relationName:"${relation}", relationOnDelete:"None"})\n` +
-      `  (A relation created with onDelete:"None" starts that way; the create default is Restricted.)\n` +
+      `  (A relation created with onDelete:"None" starts that way; the default of a new relation is Restricted.)\n` +
       `• Or keep OnDelete=${onDelete} on the relation and skip the delete action: on its own it is a complete delete rule.`,
   };
 }
