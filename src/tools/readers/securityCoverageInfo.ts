@@ -8,22 +8,13 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { groupByName } from '../../utils/groupByName.js';
-import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { resolveCoverageSubject } from './securityCoverageSubject.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
   objectName: z.string().describe('Name of the form, table, class, or menu item to check security coverage for'),
   objectType: z.enum(['form', 'table', 'class', 'menu-item', 'auto']).optional().default('auto')
     .describe('Type of the object (auto=detect from symbol index)'),
 });
-
-const MENU_ITEM_TYPES = ['menu-item-display', 'menu-item-action', 'menu-item-output'];
-
-/** Symbol types a given objectType arg could resolve to. */
-function candidateTypes(objectType: string): string[] {
-  if (objectType === 'menu-item') return MENU_ITEM_TYPES;
-  if (objectType === 'auto') return ['form', 'table', 'class', ...MENU_ITEM_TYPES];
-  return [objectType];
-}
 
 /**
  * Rendered instead of silence when no OLS policies can be found AND none are
@@ -45,6 +36,24 @@ const OLS_UNKNOWN =
  */
 function policiesIndexed(db: { prepare(sql: string): { get(...p: unknown[]): unknown } }): boolean {
   return db.prepare('SELECT 1 FROM security_policies LIMIT 1').get() !== undefined;
+}
+
+/**
+ * Rendered when no menu item was found and the index holds no object of that name:
+ * it is misspelled, or its file was never indexed. Neither means "not exposed".
+ * The name of an extended object comes from the index, so its spelling is not in doubt.
+ */
+function unknownObjectText(name: string, checkSpelling: boolean): string {
+  return `⚠️ "${name}" is not in the symbol index: coverage unknown, NOT "no menu item".\n` +
+    (checkSpelling ? 'Search for part of the name to check the spelling. ' : '') +
+    `If its XML file exists, run update_symbol_index(filePath="<absolute path>") and ask again.\n`;
+}
+
+/** Rendered for an extension of a kind this mode does not trace, e.g. an enum extension. */
+function notCoveredText(name: string, kind: string, base: string): string {
+  return `Security coverage for: ${name}\n\n` +
+    `Not available: this extends the ${kind.replace(/-/g, ' ')} ${base}. ` +
+    `Coverage is traced for forms, tables, classes and menu items, and their extensions.\n`;
 }
 
 type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
@@ -101,13 +110,18 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
   try {
     const args = SecurityCoverageInfoArgsSchema.parse(request.params.arguments);
     const db = context.symbolIndex.getReadDb();
-    // Resolve the caller's casing to the canonical AOT name once (#686) — every
+    // Resolve the caller's name to the canonical AOT name once (#686) — every
     // probe and side-table join below keys off this name.
-    const objName = canonicalSymbolName(db, args.objectName, candidateTypes(args.objectType))
-      ?? args.objectName;
+    const subject = resolveCoverageSubject(db, args.objectName, args.objectType);
+    const { name: objName, extension } = subject;
+    if (extension && !extension.covered) {
+      return { content: [{ type: 'text', text: notCoveredText(extension.name, extension.kind, objName) }] };
+    }
 
-    let resolvedType = args.objectType;
-    if (resolvedType === 'auto') {
+    let resolvedType = subject.type;
+    // A class extension of a name that is both a table and a form stays untyped.
+    const typeUnclear = extension !== undefined && resolvedType === 'auto';
+    if (resolvedType === 'auto' && !typeUnclear) {
       const sym = db.prepare(
         `SELECT type FROM symbols WHERE name = ? AND type IN ('form','table','class','menu-item-display','menu-item-action','menu-item-output')
          ORDER BY CASE type WHEN 'form' THEN 0 WHEN 'table' THEN 1 WHEN 'class' THEN 2 ELSE 3 END LIMIT 1`
@@ -119,6 +133,7 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
 
     let output = `Security coverage for: ${objName}`;
     if (resolvedType !== 'auto') output += ` (${resolvedType})`;
+    if (extension) output += `, the object that ${extension.name} extends`;
     output += '\n\n';
 
     // AxSecurityPolicy (row-level security / OLS) applies to a primary table; surface any that name this object.
@@ -181,6 +196,14 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
          WHERE name = ? AND type IN ('menu-item-display','menu-item-action','menu-item-output')`
       ).all(objName) as any[];
       menuItems.push(...sameNameMenuItems);
+    }
+
+    if (menuItems.length === 0 && !subject.indexed) {
+      // Policies stored under the name are shown. The "not indexed" warning is left out: it
+      // speaks of a table, and this name may not be one.
+      if (olsSection !== OLS_UNKNOWN) output += olsSection;
+      output += unknownObjectText(objName, !extension);
+      return { content: [{ type: 'text', text: output }] };
     }
 
     if (menuItems.length === 0) {
