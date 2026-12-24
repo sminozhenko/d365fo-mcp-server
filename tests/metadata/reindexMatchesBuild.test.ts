@@ -17,6 +17,21 @@ const MODEL = 'ContosoExt';
 const NOT_COMPARED = new Set(['property_stats', 'indexed_files']);
 /** Row number, time of writing, and the path (relative or absolute, by design). */
 const VOLATILE = new Set(['id', 'indexed_at', 'file_path']);
+/** Tables that hold nothing about one object, so they have no model column to compare by. */
+const NOT_PER_OBJECT = new Set(['sqlite_sequence', '_index_meta', 'code_patterns']);
+/**
+ * Columns that do not come from an object's own file: nothing fills them, or, for the two
+ * counts, computeUsageStatistics does after a build. Any other needs an example that fills it.
+ */
+const NOT_FROM_THE_FILE = [
+  'symbols.api_patterns',
+  'symbols.called_by_count',
+  'symbols.pattern_type',
+  'symbols.related_methods',
+  'symbols.typical_usages',
+  'symbols.usage_example',
+  'symbols.usage_frequency',
+];
 
 type Version = 'old' | 'new';
 type Rows = Record<string, string[]>;
@@ -76,14 +91,23 @@ async function build() {
   return index;
 }
 
-/** Every row the index holds for the model, per table, in a comparable form. */
-function rowsOf(index: InstanceType<typeof XppSymbolIndex>): Rows {
-  const rows: Rows = {};
+/** The columns of every table, without the full-text ones (built from symbols). */
+function columnsOf(index: InstanceType<typeof XppSymbolIndex>): Map<string, string[]> {
   const tables = index.db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '%fts%'`)
     .all() as { name: string }[];
-  for (const { name } of tables) {
-    const columns = (index.db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).map(c => c.name);
+  return new Map(
+    tables.map(({ name }) => [
+      name,
+      (index.db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).map(c => c.name),
+    ]),
+  );
+}
+
+/** Every row the index holds for the model, per table, in a comparable form. */
+function rowsOf(index: InstanceType<typeof XppSymbolIndex>): Rows {
+  const rows: Rows = {};
+  for (const [name, columns] of columnsOf(index)) {
     if (!columns.includes('model') || NOT_COMPARED.has(name)) continue;
     const kept = columns.filter(c => !VOLATILE.has(c));
     rows[name] = (index.db.prepare(`SELECT ${kept.join(', ')} FROM ${name}`).all() as Record<string, unknown>[])
@@ -167,6 +191,39 @@ describe('re-indexing one file leaves the rows of a full build', () => {
         .filter(([, r]) => r.length === 0)
         .map(([t]) => t);
       expect(empty).toEqual([]);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('compares every table that holds facts about objects', async () => {
+    const index = await build();
+    try {
+      const skipped = [...columnsOf(index)].filter(([, columns]) => !columns.includes('model')).map(([t]) => t);
+      expect(
+        skipped.filter(t => !NOT_PER_OBJECT.has(t)),
+        'without a model column the comparison skips the table',
+      ).toEqual([]);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('has an example that fills every column', async () => {
+    writeModel('new', AOT_OBJECT_VERSIONS);
+    const index = await build();
+    try {
+      const unfilled: string[] = [];
+      for (const [table, columns] of columnsOf(index)) {
+        if (!columns.includes('model') || NOT_COMPARED.has(table)) continue;
+        for (const column of columns) {
+          const filled = index.db
+            .prepare(`SELECT 1 FROM ${table} WHERE ${column} IS NOT NULL AND ${column} NOT IN ('', '[]', 0) LIMIT 1`)
+            .get();
+          if (!filled) unfilled.push(`${table}.${column}`);
+        }
+      }
+      expect(unfilled.sort(), 'add the value to an object in aotObjectVersions.ts').toEqual(NOT_FROM_THE_FILE);
     } finally {
       index.close();
     }

@@ -28,7 +28,7 @@ const both = (folder: string, name: string, oldBody: string, newBody: string): A
 
 const RUN = method(
   'run',
-  '    /// <summary>Runs the rental job.</summary>\n    public void run()\n    {\n        info("run");\n    }',
+  '    /// <summary>Runs the rental job.</summary>\n    public void run()\n    {\n        info(this.caption());\n    }',
 );
 const STOP = method('stop', '    public boolean stop(int _code)\n    {\n        return _code == 0;\n    }');
 
@@ -53,7 +53,10 @@ const viewField = (name: string) =>
   `<AxViewField i:type="AxViewFieldBound"><Name>${name}</Name><DataField>${name}</DataField><DataSource>Main</DataSource></AxViewField>`;
 
 const formDataSource = (name: string, table: string) =>
-  `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table></AxFormDataSource>`;
+  `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table><AllowEdit>Yes</AllowEdit><AllowCreate>Yes</AllowCreate><AllowDelete>Yes</AllowDelete></AxFormDataSource>`;
+
+const formGroup = (name: string, pattern: string) =>
+  `<Controls><AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>${name}</Name><Pattern>${pattern}</Pattern><PatternVersion>1.1</PatternVersion><Type>Group</Type><Controls><AxFormControl i:type="AxFormStringControl"><Name>${name}_OrderId</Name><Type>String</Type></AxFormControl></Controls></AxFormControl></Controls>`;
 
 const entryPoint = (name: string, object: string) =>
   `<AxSecurityEntryPointReference><Name>${name}</Name><Grant><Read>Allow</Read></Grant><ObjectName>${object}</ObjectName><ObjectType>MenuItemDisplay</ObjectType></AxSecurityEntryPointReference>`;
@@ -83,6 +86,10 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
       '[ExtensionOf(tableStr(VendTable))]\nfinal class ContosoRentCustTable_Extension',
       STOP,
       method('insert', '    public void insert()\n    {\n        next insert();\n    }'),
+      method(
+        'onPosted',
+        '    [SubscribesTo(classStr(CustPostInvoice), delegateStr(CustPostInvoice, posted))]\n    public static void onPosted()\n    {\n    }',
+      ),
     ),
   ),
   both(
@@ -94,11 +101,11 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxTable',
     'ContosoRentOrderTable',
-    `${code('public class ContosoRentOrderTable extends common', RUN)}<Label>@ContosoExt:Order</Label><PrimaryIndex>OrderIdx</PrimaryIndex>` +
+    `${code('public class ContosoRentOrderTable extends common', RUN)}<Label>@ContosoExt:Order</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>OrderIdx</ClusteredIndex>` +
       `<Fields>${tableField('OrderId', 'ContosoRentOrderId')}${tableField('CustAccount', 'CustAccount')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('CustIdx', 'CustAccount')}</Indexes>` +
       `<Mappings>${mapping('ContosoRentMap', 'OrderId')}</Mappings><Relations>${relation('CustTable', 'CustTable')}</Relations>`,
-    `${code('public class ContosoRentOrderTable extends common', STOP)}<Label>@ContosoExt:RentOrder</Label><PrimaryIndex>OrderIdx</PrimaryIndex>` +
+    `${code('public class ContosoRentOrderTable extends common', STOP)}<Label>@ContosoExt:RentOrder</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>VendIdx</ClusteredIndex>` +
       `<Fields>${tableField('OrderId', 'Num')}${tableField('VendAccount', 'VendAccount')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('VendIdx', 'VendAccount')}</Indexes>` +
       `<Mappings>${mapping('ContosoRentMap', 'OrderId', 'VendAccount')}</Mappings><Relations>${relation('VendTable', 'VendTable')}</Relations>`,
@@ -106,8 +113,8 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxForm',
     'ContosoRentOrder',
-    `<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion><Controls /></Design>`,
-    `<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion><Controls /></Design>`,
+    `<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
+    `<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
   ),
   both('AxQuery', 'ContosoRentQuery', '<Title>@ContosoExt:Order</Title>', '<Title>@ContosoExt:RentOrder</Title>'),
   both(
@@ -130,6 +137,12 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     '<Label>@ContosoExt:RentOrder</Label><Extends>AccountNum</Extends><StringSize>30</StringSize>',
   ),
   both('AxEdt', 'ContosoRentStatusId', '<EnumType>NoYes</EnumType>', '<EnumType>ContosoRentStatus</EnumType>'),
+  both(
+    'AxEdt',
+    'ContosoRentCustAccount',
+    '<Extends>CustAccount</Extends><DatabaseStringSize>20</DatabaseStringSize><DisplayLength>10</DisplayLength><ReferenceTable>CustTable</ReferenceTable><RelationType>Normal</RelationType>',
+    '<Extends>CustAccount</Extends><DatabaseStringSize>30</DatabaseStringSize><DisplayLength>15</DisplayLength><ReferenceTable>VendTable</ReferenceTable><RelationType>Association</RelationType>',
+  ),
   both('AxEdt', 'ContosoRentBareId', '<Extends>Num</Extends>', ''),
   both('AxReport', 'ContosoRentReport', '<DataSets />', '<DataSets /><Designs />'),
 
@@ -162,8 +175,8 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxMenuItemAction',
     'ContosoRentOrder',
-    menuItem('@ContosoExt:Post', 'ContosoRentJob'),
-    menuItem('@ContosoExt:RentPost', 'ContosoRentPost'),
+    `${menuItem('@ContosoExt:Post', 'ContosoRentJob')}<SecurityPrivilege>ContosoRentOrderPost</SecurityPrivilege>`,
+    `${menuItem('@ContosoExt:RentPost', 'ContosoRentPost')}<SecurityPrivilege>ContosoRentPost</SecurityPrivilege>`,
   ),
   both(
     'AxMenuItemOutput',
