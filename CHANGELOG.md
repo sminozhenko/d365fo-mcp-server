@@ -627,6 +627,18 @@ those are called out explicitly below.
   them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
   elsewhere names the parameters that ask for less.
 
+- **`security_info(mode="coverage")` says when it does not know the object.** A misspelled
+  name, or an object the index does not hold yet, got the same "No menu items found" as an
+  object that has none, which reads as "not exposed". The reply now says that the coverage
+  is unknown, and how to check the name or index the file. An object asked for under the
+  wrong `objectType` is answered as what it is. Before, that worked only when the name was
+  typed in its exact case.
+
+- **`security_info(mode="coverage")` answers for an extension with the object it extends.**
+  Menu items open the object, never its extension, so every extension got "No menu items
+  found", also when users reach the object from the menu. The first line of the reply names
+  both. For an extension of a kind the mode does not trace, such as an enum, it says so.
+
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
   installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
