@@ -2844,7 +2844,7 @@ async function runCreate(
             bridgeFallbackNote +
             nested.note + tableHonestyReport +
             createTagsNote +
-            rawLabelBpWarning(args.properties, finalObjectName) +
+            rawLabelBpWarning(args.xmlContent ? labelProperties : args.properties, finalObjectName) +
             labelAutoNote +
             extensibleEnumOrderingWarning(args.objectType, args.properties, finalObjectName) +
             dataEntityCreateNotes(args.objectType, args.properties) +

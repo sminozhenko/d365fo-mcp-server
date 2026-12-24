@@ -214,8 +214,10 @@ describe('a label derived from the name', () => {
   });
 
   it('is not made from properties.label when the XML has a label', async () => {
-    await write('table', 'ContosoRentStaging', { xmlContent: TABLE, properties: { label: 'Rent' } });
+    const r = await write('table', 'ContosoRentStaging', { xmlContent: TABLE, properties: { label: 'Rent' } });
     expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
+    expect(r.text).not.toContain('BPErrorLabelIsText');
+    expect(r.text).toContain('Ignored properties: label');
   });
 
   it('is made from properties.label, and used, when the XML has none', async () => {
