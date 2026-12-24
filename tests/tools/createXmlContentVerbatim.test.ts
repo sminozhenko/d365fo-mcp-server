@@ -2,9 +2,8 @@
  * create with xmlContent: an existing object is written as sent, a new one gets the defaults.
  *
  * Overwriting a staging table with its own XML used to add OperationalDomain, a
- * SubscriberAccessLevel that denies all six rights, key field and relation properties, and to
- * create a label for a table whose XML already had one. Only new relations and new fields of an
- * existing table are completed now.
+ * SubscriberAccessLevel that denies all six rights, key field and relation properties. Only new
+ * relations and new fields of an existing table are completed now.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
@@ -311,45 +310,5 @@ describe('xmlContent for a new object', () => {
     expect(t.xml).toContain('<OnDelete>Restricted</OnDelete>');
     const m = await write('menu-item-action', 'ContosoRentPost', { xmlContent: MENU_ITEM });
     expect(m.xml).toContain('<OperationalDomain>Local</OperationalDomain>');
-  });
-});
-
-describe('a label derived from the name', () => {
-  it.each([
-    ['new', undefined],
-    ['existing', TABLE],
-  ])('is not made for xmlContent, %s table', async (_n, old) => {
-    const r = await write('table', 'ContosoRentStaging', { xmlContent: TABLE, overwrite: !!old }, old);
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-    expect(r.xml).toContain('<Label>@ContosoExt:RentStaging</Label>');
-  });
-
-  it('is not made for an enum from xmlContent', async () => {
-    const xml =
-      '<?xml version="1.0" encoding="utf-8"?>\n<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n' +
-      '\t<Name>ContosoRentStatus</Name>\n\t<EnumValues />\n</AxEnum>\n';
-    const r = await write('enum', 'ContosoRentStatus', { xmlContent: xml });
-    expect(r.isError, r.text).toBeFalsy();
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-  });
-
-  it('is not made from properties.label when the XML has a label', async () => {
-    await write('table', 'ContosoRentStaging', { xmlContent: TABLE, properties: { label: 'Rent' } });
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-  });
-
-  it('is made from properties.label, and used, when the XML has none', async () => {
-    const xmlContent = TABLE.replace(/\t<Label>.*\n/, '');
-    const r = await write('table', 'ContosoRentStaging', { xmlContent, properties: { label: 'Rent' } });
-    expect(resolveOrCreateLabelRef).toHaveBeenCalledOnce();
-    expect(r.xml).toContain('<Label>@ContosoExt:Derived</Label>');
-  });
-
-  it('is still made for a table created from properties', async () => {
-    const r = await write('table', 'ContosoRentStaging', {
-      properties: { fields: [{ name: 'RentId', type: 'String' }] },
-    });
-    expect(r.isError, r.text).toBeFalsy();
-    expect(resolveOrCreateLabelRef).toHaveBeenCalled();
   });
 });

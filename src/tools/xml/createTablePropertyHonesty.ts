@@ -279,7 +279,7 @@ export function reconcileTableCreateProperties(
 
   const structural = isNew
     ? applyTableBpDefaults(result.xml, bpOptions)
-    : applyNewMemberDefaults(previousXml, result.xml, { relationOnDelete: bpOptions.relationOnDelete });
+    : applyNewMemberDefaults(previousXml, result.xml, bpOptions.relationOnDelete);
   result.xml = structural.xml;
   result.bpDefaults.push(...structural.notes);
   return result;

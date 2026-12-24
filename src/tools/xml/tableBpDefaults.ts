@@ -538,9 +538,6 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
 }
 
-/** Starts the note about new fields; modify looks for it to drop its "needs a field group" advice. */
-export const JOINED_AUTO_REPORT = 'new fields added to field group AutoReport';
-
 /** Lower-case names of the `<tag>` members of a table document, whatever its indentation. */
 function memberNames(xml: string, tag: 'AxTableField' | 'AxTableRelation'): Set<string> {
   const blocks = xml.matchAll(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'g'));
@@ -558,13 +555,11 @@ function ensureFieldGroups(xml: string, u: string): string {
  * A new relation gets the relation properties, and a new field that is in no field group joins
  * AutoReport, as on a new table. Nothing else is written, so an existing table keeps every
  * property nobody asked to change. A table extension comes back unchanged.
- *
- * `groupedLater`: a later step of the same call puts the new field in a group.
  */
 export function applyNewMemberDefaults(
   before: string,
   after: string,
-  options: { relationOnDelete?: Record<string, string>; groupedLater?: boolean } = {},
+  relationOnDelete: Record<string, string> = {},
 ): TableBpDefaultsResult {
   const unchanged = { xml: after, notes: [] };
   if (!/<AxTable[\s>]/.test(before) || !/<AxTable[\s>]/.test(after)) return unchanged;
@@ -573,17 +568,15 @@ export function applyNewMemberDefaults(
   const u = detectIndentUnit(x);
   const notes: string[] = [];
 
-  if (!options.groupedLater) {
-    const leaveAlone = [memberNames(before, 'AxTableField'), groupedFieldNames(x, u), SYSTEM_FIELDS];
-    const newFields = readFields(x, u).map(f => f.name)
-      .filter(n => !leaveAlone.some(names => names.has(n.toLowerCase())));
-    if (newFields.length > 0) {
-      x = addToGroup(ensureFieldGroups(x, u), u, 'AutoReport', newFields);
-      notes.push(`${JOINED_AUTO_REPORT}: ${newFields.join(', ')}`);
-    }
+  const leaveAlone = [memberNames(before, 'AxTableField'), groupedFieldNames(x, u), SYSTEM_FIELDS];
+  const newFields = readFields(x, u).map(f => f.name)
+    .filter(n => !leaveAlone.some(names => names.has(n.toLowerCase())));
+  if (newFields.length > 0) {
+    x = addToGroup(ensureFieldGroups(x, u), u, 'AutoReport', newFields);
+    notes.push(`new fields added to field group AutoReport: ${newFields.join(', ')}`);
   }
 
-  x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes, memberNames(before, 'AxTableRelation'));
+  x = applyRelationProperties(x, u, relationOnDelete, notes, memberNames(before, 'AxTableRelation'));
 
   if (notes.length === 0) return unchanged;
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };

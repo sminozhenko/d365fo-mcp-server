@@ -27,7 +27,6 @@ export const TABLE_OP_SPECS = {
       'at dataField on the entity data source dataSource. fieldGroupName is optional and only applies to ' +
       'a data-entity-extension: it appends the field to that BASE-entity field group (shipped extensions ' +
       'use AutoReport). It is not defaulted — a group the base entity does not have is a compile error. ' +
-      'table: a field in no group joins AutoReport. ' +
       'data-entity: same dataField + dataSource contract — adds an AxDataEntityViewMappedField to the ' +
       'entity itself; dataSource must be a datasource of the entity\'s own query (add it first with ' +
       'add-data-source, e.g. a DisplayValue field from an outer-joined DimensionSetEntity). ' +
@@ -155,8 +154,7 @@ export const TABLE_OP_SPECS = {
       '(e.g. "SalesOrderHeaderCharges"); relatedEntityRole names the single-valued property on the child. The parent ' +
       'entity needs no change. TABLE / TABLE-EXTENSION: '
       + 'relationOnDelete (None | Restricted | Cascade | CascadeRestricted) writes <OnDelete> on the relation, ' +
-      'the fix for BPCheckMissingDeleteActions. A NEW relation on a table gets Restricted without it; pass None when a ' +
-      'delete action names the relation (xppc rejects both together). When the table or table-extension ALREADY has a relation ' +
+      'the fix for BPCheckMissingDeleteActions. When the table or table-extension ALREADY has a relation ' +
       'named relationName, only its OnDelete is set (relatedTable not needed, nothing else changes), in the ' +
       'element order shipped metadata uses (after Cardinality, before RelatedTable). An existing value is ' +
       'replaced. validate (true | false, written as <Validate>Yes|No</Validate>) works the same way on a table or ' +

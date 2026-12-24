@@ -1,15 +1,13 @@
 /**
- * What modify does on the file itself once the operation has run: put back a property the
- * write dropped, complete a new table field or relation, and check for a claimed value that
- * is not there and a file the bridge cut off.
+ * What modify checks on the file itself once the operation has run: a property the
+ * write dropped, a claimed value that is not there, and a file the bridge cut off.
  */
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { XppSymbolIndex } from '../../metadata/symbolIndex.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
-import { applyNewMemberDefaults } from '../xml/tableBpDefaults.js';
-import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { entityLabelNote } from './entityLabelNote.js';
 import { replacementKeyNote, setsTitleField, titleFieldNoteFor } from './titleFieldNote.js';
 import { readForMatching } from './ops/fileText.js';
@@ -20,9 +18,6 @@ import { claimedMarkerFor, preserveDroppedProperties, renderClaimCheck, renderPr
  * caller asked for survived. Both halves of the 2026-08-31
  * L4-headerlines-document-slice defect looked exactly like a successful write from
  * here: the note turns that silence into an answer, the restore keeps the value.
- *
- * A field or relation this operation added to a table gets its best-practice defaults here too,
- * whichever writer ran.
  */
 export async function guardWrittenFile(
   filePath: string, preImage: string | null, operation: string, args: Record<string, unknown>, symbolIndex?: unknown,
@@ -30,34 +25,17 @@ export async function guardWrittenFile(
   if (!preImage) return '';
   let note = '';
   try {
-    const batch = args.batchAdvice as
-      { suppressTitleFieldNote?: boolean; setsReplacementKey?: boolean; fieldGroupedLater?: boolean } | undefined;
-    // Read and written under the file's lock, or an edit that overlaps is lost.
-    const postImage = await withFileLock(filePath, async () => {
-      let text = await readForMatching(filePath);
-      if (!text) return '';
-      const preserved = preserveDroppedProperties(preImage, text, operation, args.propertyPath as string | undefined);
-      if (preserved.restored.length > 0) {
-        await writeFileAtomic(filePath, normalizeD365Xml(preserved.xml));
-        console.error(`[modify_d365fo_file] 🔧 restored after '${operation}': ${preserved.restored.join(', ')}`);
-        note = renderPreservationNote(preserved.restored);
-        text = preserved.xml;
-      }
-      if (operation === 'add-field' || operation === 'add-relation') {
-        // add-relation writes the OnDelete it was given itself; this covers a write that failed.
-        const relationOnDelete = args.relationName && args.relationOnDelete
-          ? { [String(args.relationName)]: String(args.relationOnDelete) } : {};
-        const added = applyNewMemberDefaults(preImage, text, { relationOnDelete, groupedLater: batch?.fieldGroupedLater });
-        if (added.notes.length > 0) {
-          await writeFileAtomic(filePath, normalizeD365Xml(added.xml));
-          text = added.xml;
-          note += `\n\n📋 BP defaults: ${added.notes.join('; ')}`;
-        }
-      }
-      return text;
-    });
+    let postImage = await readForMatching(filePath);
     if (!postImage) return '';
+    const preserved = preserveDroppedProperties(preImage, postImage, operation, args.propertyPath as string | undefined);
+    if (preserved.restored.length > 0) {
+      await writeFileAtomic(filePath, normalizeD365Xml(preserved.xml));
+      console.error(`[modify_d365fo_file] 🔧 restored after '${operation}': ${preserved.restored.join(', ')}`);
+      note = renderPreservationNote(preserved.restored);
+      postImage = preserved.xml;
+    }
     note += renderClaimCheck(claimedMarkerFor(operation, args), postImage);
+    const batch = args.batchAdvice as { suppressTitleFieldNote?: boolean; setsReplacementKey?: boolean } | undefined;
     if (setsTitleField(operation, args.propertyPath) && !batch?.suppressTitleFieldNote) note += await titleFieldNoteFor(postImage, symbolIndex);
     if (operation === 'modify-property' && /^label$/i.test(String(args.propertyPath ?? '').trim())) {
       note += entityLabelNote(postImage, path.basename(filePath, '.xml'), symbolIndex as XppSymbolIndex | undefined);

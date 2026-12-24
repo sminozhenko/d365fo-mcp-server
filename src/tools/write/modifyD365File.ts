@@ -32,7 +32,6 @@ import {
   bridgeRefreshProvider,
 } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
-import { JOINED_AUTO_REPORT } from '../xml/tableBpDefaults.js';
 import { guardWrittenFile, readOriginal, restoreCutOffFile, settleCutOff, type OriginalFile } from './writtenFileGuard.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
@@ -515,7 +514,7 @@ export const ModifyD365FileArgsSchema = z.object({
   relationCardinality: z.string().optional().describe('Cardinality on local side: ZeroMore | ZeroOne | ExactlyOne (default: ZeroMore).'),
   relatedTableCardinality: z.string().optional().describe('Cardinality on related side: ZeroOne | ExactlyOne (default: ExactlyOne).'),
   relationshipType: z.string().optional().describe('Relationship type: Association | Composition | Aggregation | Link | Specialization (default: Association).'),
-  relationOnDelete: z.string().optional().describe('OnDelete for add-relation: None | Restricted | Cascade | CascadeRestricted. A new relation on a table gets Restricted without it. On a relation that already exists (table or table-extension) it sets only OnDelete.'),
+  relationOnDelete: z.string().optional().describe('OnDelete for add-relation: None | Restricted | Cascade | CascadeRestricted. On a relation that already exists (table or table-extension) it sets only OnDelete.'),
 
   // For add-delete-action / remove-delete-action (table)
   deleteActionTable: z.string().optional().describe(
@@ -796,7 +795,6 @@ export const ModifyD365FileArgsSchema = z.object({
   // paragraph three times, because an entry can only ever see itself.
   batchAdvice: z.object({
     suppressFieldGroupNote: z.boolean().optional(), suppressTitleFieldNote: z.boolean().optional(), setsReplacementKey: z.boolean().optional(),
-    fieldGroupedLater: z.boolean().optional(),
     fieldGroupNoteFields: z.array(z.string()).optional(),
   }).optional().describe('Internal: batch-level rendering decisions.'),
 });
@@ -2278,7 +2276,6 @@ async function runModify(
     }
 
     // Did this write drop a property it was never asked about, and did the asked-for value land?
-    // Also completes a field or relation this operation added to a table.
     const preservationNote = await guardWrittenFile(actualFilePath, preImage, operation, args as unknown as Record<string, unknown>, symbolIndex);
 
     // Advisory X++ select-statement lint on the source just written (add-method /
@@ -2340,9 +2337,7 @@ async function runModify(
       const coveredFields = advice?.fieldGroupNoteFields?.length
         ? advice.fieldGroupNoteFields
         : (args.fieldName ? [args.fieldName] : []);
-      // Already done for a table: the new field is in AutoReport (writtenFileGuard.ts).
-      const inAutoReport = preservationNote.includes(JOINED_AUTO_REPORT);
-      if (!suppressGroupNote && !inAutoReport) {
+      if (!suppressGroupNote) {
         notes.push(
           `⚠️ BP: a table field must belong to a field group (BPErrorTableFieldNotInFieldGroup)` +
           `${coveredFields.length > 1 ? ` — applies to ${coveredFields.join(', ')}` : ''}. ` +

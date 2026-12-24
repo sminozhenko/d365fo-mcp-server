@@ -390,15 +390,6 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
-### Changed
-
-- **`add-field` and `add-relation` on a table complete what they add.** A new field that
-  is in no field group joins `AutoReport` (`BPErrorTableFieldNotInFieldGroup`), unless a
-  later step of the same `operations[]` groups it. A new relation gets
-  `OnDelete=Restricted` (`BPCheckMissingDeleteActions`). Pass `relationOnDelete="None"`
-  when a delete action names the relation: the compiler rejects both together. The reply
-  names what was added. Table extensions are unchanged.
-
 ### Fixed
 
 - **Overwriting an existing table or menu item with `xmlContent` no longer changes
@@ -409,9 +400,6 @@ those are called out explicitly below.
   completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
   and a field that is in no field group joins `AutoReport`. New objects still get all
   defaults.
-- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
-  uses.** It made one from the name of the table or enum, or from `properties.label`, also
-  when the XML already had a label, and could add that label file to the project.
 
 - **Re-indexing a file now stores the same as a full index build.** It runs after every create
   and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
