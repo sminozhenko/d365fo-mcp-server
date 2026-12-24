@@ -672,6 +672,16 @@ export function defaultObjectLabelText(
   return [words[0], ...words.slice(1).map(w => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))].join(' ');
 }
 
+/** The table-level label properties the caller's XML has no element for; the rest is not written. */
+function labelsMissingFromXml(objectType: string, properties: unknown, xml: string): Record<string, unknown> | undefined {
+  if (objectType !== 'table' || !properties || typeof properties !== 'object') return undefined;
+  const beforeCollections = xml.split(/<(?:DeleteActions|FieldGroups|Fields)[\s/>]/)[0];
+  const missing = Object.entries(properties).filter(([key]) =>
+    (key === 'label' && !/<Label>/.test(beforeCollections)) ||
+    (key === 'developerDocumentation' && !/<DeveloperDocumentation>/.test(beforeCollections)));
+  return missing.length > 0 ? Object.fromEntries(missing) : undefined;
+}
+
 /**
  * Replace every raw-text `label` under `properties` with a real label reference,
  * reusing an existing label when one already carries that exact text.
@@ -1501,7 +1511,8 @@ async function runCreate(
     // Judged on the text the caller passed, before it becomes a label id.
     const labelPrefixAdvice = labelPrefixNote(
       args.objectType, finalObjectName, (args.properties as Record<string, unknown> | undefined)?.label);
-    const defaultedLabel = args.autoCorrect !== false && actualModelName &&
+    // Not for xmlContent: that is the whole file, and it carries the label or leaves it out.
+    const defaultedLabel = !args.xmlContent && args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? defaultObjectLabelText(
           args.objectType, args.properties, finalObjectName, resolveObjectPrefix(actualModelName as string))
@@ -1509,11 +1520,16 @@ async function runCreate(
     if (defaultedLabel) {
       args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
     }
+    // Beside xmlContent only a table reads `properties`, and only what its XML leaves out:
+    // a label made for anything else would be used nowhere.
+    const labelProperties = args.xmlContent
+      ? labelsMissingFromXml(args.objectType, args.properties, args.xmlContent)
+      : args.properties as Record<string, unknown> | undefined;
     const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
           args.objectType,
-          args.properties as Record<string, unknown> | undefined,
+          labelProperties,
           {
             model: actualModelName as string,
             packagePath: args.packagePath,
@@ -1524,6 +1540,7 @@ async function runCreate(
           context?.symbolIndex,
         ))
       : [];
+    if (args.xmlContent && labelProperties) args.properties = { ...(args.properties as Record<string, unknown>), ...labelProperties };
     // No label file to hold it: write no label at all rather than the derived text
     // (a literal where a label id belongs). xppbp then says LabelNotDefined, honestly.
     let defaultedLabelNote = '';

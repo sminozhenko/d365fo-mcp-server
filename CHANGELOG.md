@@ -392,6 +392,9 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, also
+  when the XML already had a label, and could add that label file to the project.
 - **Re-indexing a file now stores the same as a full index build.** It runs after every create
   and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
   a class extension disappeared from `search(type="class-extension")`, an edited table kept its
