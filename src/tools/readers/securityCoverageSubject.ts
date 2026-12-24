@@ -1,8 +1,8 @@
 /**
- * Which object security_info(mode="coverage") answers for, given a name and an objectType.
+ * Which object security_info(mode="coverage") is asked about, given a name and an objectType.
  *
- * Menu items open an object, never an extension of it, so an extension is answered with
- * the object it extends.
+ * Menu items open an object, never an extension of it, so for an extension the reply
+ * points to the object it extends.
  */
 
 import { lookupExtensions } from '../../utils/extensionLookup.js';
@@ -12,15 +12,23 @@ const MENU_ITEM_TYPES = ['menu-item-display', 'menu-item-action', 'menu-item-out
 const CLASS_EXTENSION_BASES = ['form', 'table', 'class'];
 const COVERED_TYPES = [...CLASS_EXTENSION_BASES, ...MENU_ITEM_TYPES];
 
-export interface CoverageSubject {
-  /** The object to answer for, spelled as in the index when it is there. */
+interface NamedObject {
+  /** Spelled as in the index when it is there. */
   name: string;
   /** An objectType value; 'auto' when the index does not settle it. */
   type: string;
+}
+
+interface AskedObject extends NamedObject {
   /** False when the index holds no such object: its coverage is unknown. */
   indexed: boolean;
-  /** Set when the caller named an extension of `name`. */
-  extension?: { name: string; kind: string; covered: boolean };
+  extension?: undefined;
+}
+
+/** The base object of the extension the caller named. */
+interface ExtendedObject extends NamedObject {
+  /** `covered` is false for a kind that coverage does not trace, e.g. an enum extension. */
+  extension: { name: string; kind: string; covered: boolean };
 }
 
 /** Symbol types a given objectType could resolve to. */
@@ -32,7 +40,7 @@ function candidateTypes(objectType: string): string[] {
 
 const objectTypeOf = (symbolType: string) => (MENU_ITEM_TYPES.includes(symbolType) ? 'menu-item' : symbolType);
 
-export function resolveCoverageSubject(db: DbLike, name: string, objectType: string): CoverageSubject {
+export function resolveCoverageSubject(db: DbLike, name: string, objectType: string): AskedObject | ExtendedObject {
   const asked = lookupSymbolNocase(db, name, candidateTypes(objectType));
   // A class extension is indexed as a class too, so a class may still be an extension.
   if (!asked || asked.type === 'class') {
@@ -47,7 +55,7 @@ export function resolveCoverageSubject(db: DbLike, name: string, objectType: str
 }
 
 /** The object that the extension called `name` extends; undefined when it is no extension. */
-function extendedObject(db: DbLike, name: string, objectType: string): CoverageSubject | undefined {
+function extendedObject(db: DbLike, name: string, objectType: string): ExtendedObject | undefined {
   const found = lookupExtensions(db, name);
   const ext =
     found.find(e => objectTypeOf(e.kind) === objectType) ??
@@ -58,7 +66,7 @@ function extendedObject(db: DbLike, name: string, objectType: string): CoverageS
   const extension = { name: ext.name, kind: ext.kind, covered: COVERED_TYPES.includes(ext.kind) };
   if (ext.kind !== 'class') {
     const base = lookupSymbolNocase(db, ext.base, [ext.kind]);
-    return { name: base?.name ?? ext.base, type: objectTypeOf(ext.kind), indexed: base !== undefined, extension };
+    return { name: base?.name ?? ext.base, type: objectTypeOf(ext.kind), extension };
   }
 
   // [ExtensionOf] can name a table, a form, a class or another kind, such as a view, and
@@ -68,5 +76,5 @@ function extendedObject(db: DbLike, name: string, objectType: string): CoverageS
   const base = bases[0] ?? lookupSymbolNocase(db, ext.base);
   const type =
     kinds.length === 1 ? kinds[0] : objectType !== 'class' && kinds.includes(objectType) ? objectType : 'auto';
-  return { name: base?.name ?? ext.base, type, indexed: base !== undefined, extension };
+  return { name: base?.name ?? ext.base, type, extension };
 }

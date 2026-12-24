@@ -86,75 +86,62 @@ describe('security coverage of a name the index does not hold', () => {
 
 describe('security coverage of an extension', () => {
   const base = 'ContosoRentEquipmentForm';
+  const useBase = (object: string) => `Extensions can't have menu items. Use the base object: ${object}.\n`;
 
-  it.each([undefined, 'form', 'table'])('answers with the object it extends (objectType %s)', async type => {
+  it.each([undefined, 'form', 'table'])('points to the object it extends (objectType %s)', async type => {
     addExtension(`${base}.ContosoExt`, 'form-extension', base);
-    const text = await coverage(`${base}.contosoext`, type);
-    expect(text).toContain(`Security coverage for: ${base} (form), the object that ${base}.ContosoExt extends`);
-    expect(text).toContain('Exposed via 1 menu item(s)');
+    expect(await coverage(`${base}.contosoext`, type)).toBe(useBase(`${base} (form)`));
   });
 
-  it('answers a class extension with the object it extends, not with the class', async () => {
+  it('points from a class extension to the object it extends, not to the class', async () => {
     add('ContosoRentForm_Extension', 'class');
     addExtension('ContosoRentForm_Extension', 'class-extension', base);
-    const text = await coverage('ContosoRentForm_Extension', 'class');
-    expect(text).toContain(`${base} (form), the object that ContosoRentForm_Extension extends`);
-    expect(text).toContain('Exposed via 1 menu item(s)');
-  });
-
-  it('does not pick a type when a class extension can mean a table or a form', async () => {
-    add(base, 'table');
-    addExtension('ContosoRent_Extension', 'class-extension', base);
-    expect(await coverage('ContosoRent_Extension')).toContain(`Security coverage for: ${base}, the object that`);
+    expect(await coverage('ContosoRentForm_Extension', 'class')).toBe(useBase(`${base} (form)`));
   });
 
   it('follows objectType when a form and a table extension share a name', async () => {
     add(base, 'table');
     addExtension(`${base}.ContosoExt`, 'form-extension', base);
     addExtension(`${base}.ContosoExt`, 'table-extension', base);
-    expect(await coverage(`${base}.ContosoExt`, 'table')).toContain(`${base} (table), the object that`);
-    expect(await coverage(`${base}.ContosoExt`)).toContain(`${base} (form), the object that`);
+    expect(await coverage(`${base}.ContosoExt`, 'table')).toBe(useBase(`${base} (table)`));
+    expect(await coverage(`${base}.ContosoExt`)).toBe(useBase(`${base} (form)`));
   });
 
-  it('answers a menu item extension with the menu item', async () => {
+  it.each([
+    [undefined, base],
+    ['table', `${base} (table)`],
+    ['form', `${base} (form)`],
+    ['class', base],
+  ])('names a type only when it is clear: table or form, objectType %s', async (type, object) => {
+    add(base, 'table');
+    add('ContosoRent_Extension', 'class');
+    addExtension('ContosoRent_Extension', 'class-extension', base);
+    expect(await coverage('ContosoRent_Extension', type)).toBe(useBase(object));
+  });
+
+  it('points from a menu item extension to the menu item', async () => {
     addExtension('ContosoRentOverview.ContosoExt', 'menu-item-display-extension', 'ContosoRentOverview');
-    const text = await coverage('ContosoRentOverview.ContosoExt');
-    expect(text).toContain('ContosoRentOverview (menu-item), the object that');
-    expect(text).toContain('Exposed via 1 menu item(s)');
+    expect(await coverage('ContosoRentOverview.ContosoExt')).toBe(useBase('ContosoRentOverview (menu-item)'));
   });
 
-  it('does not answer an extension of another kind with a form of the same name', async () => {
+  it('points from a class extension of a view to the view', async () => {
+    add('ContosoRentView', 'view');
+    addExtension('ContosoRentView_Extension', 'class-extension', 'ContosoRentView');
+    expect(await coverage('ContosoRentView_Extension')).toBe(useBase('ContosoRentView'));
+  });
+
+  it('names a base object that is not indexed; asking for that one says unknown', async () => {
+    addExtension('ContosoRentMissing.ContosoExt', 'form-extension', 'ContosoRentMissing');
+    expect(await coverage('ContosoRentMissing.ContosoExt')).toBe(useBase('ContosoRentMissing (form)'));
+    expect(await coverage('ContosoRentMissing')).toContain('coverage unknown');
+  });
+
+  it('does not point an extension of another kind to a form of the same name', async () => {
     add(base, 'query');
     addExtension(`${base}.ContosoExt`, 'query-extension', base);
     const text = await coverage(`${base}.ContosoExt`);
     expect(text).toContain(`Not available: this extends the query ${base}`);
-    expect(text).not.toContain('Exposed via');
-    expect(text).not.toContain('No menu items found');
-  });
-
-  it('says unknown when the object it extends is not indexed, without spelling advice', async () => {
-    addExtension('ContosoRentMissing.ContosoExt', 'form-extension', 'ContosoRentMissing');
-    const text = await coverage('ContosoRentMissing.ContosoExt');
-    expect(text).toContain('"ContosoRentMissing" is not in the symbol index');
-    expect(text).toContain('update_symbol_index(filePath=');
-    expect(text).not.toContain('spelling');
-  });
-
-  it.each([
-    ['table', `${base} (table), the object that`],
-    ['form', `${base} (form), the object that`],
-    ['class', `${base}, the object that`],
-  ])('uses objectType %s when a class extension can mean a table or a form', async (type, header) => {
-    add(base, 'table');
-    add('ContosoRent_Extension', 'class');
-    addExtension('ContosoRent_Extension', 'class-extension', base);
-    expect(await coverage('ContosoRent_Extension', type)).toContain(`Security coverage for: ${header}`);
-  });
-
-  it('answers a class extension of a view with the view', async () => {
-    add('ContosoRentView', 'view');
-    addExtension('ContosoRentView_Extension', 'class-extension', 'ContosoRentView');
-    expect(await coverage('ContosoRentView_Extension')).toContain('No menu items found targeting: ContosoRentView');
+    expect(text).not.toContain('Use the base object');
   });
 
   it.each([undefined, 'form'])('names the kind of an extension it does not trace (objectType %s)', async type => {

@@ -665,10 +665,11 @@ those are called out explicitly below.
   wrong `objectType` is answered as what it is. Before, that worked only when the name was
   typed in its exact case.
 
-- **`security_info(mode="coverage")` answers for an extension with the object it extends.**
-  Menu items open the object, never its extension, so every extension got "No menu items
-  found", also when users reach the object from the menu. The first line of the reply names
-  both. For an extension of a kind the mode does not trace, such as an enum, it says so.
+- **`security_info(mode="coverage")` points from an extension to its base object.** Menu
+  items open the base object, never its extension, so every extension got "No menu items
+  found", also when users reach the object from the menu. The reply now says that extensions
+  can't have menu items and names the base object to ask for. For an extension of a kind the
+  mode does not trace, such as an enum, it says so.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
