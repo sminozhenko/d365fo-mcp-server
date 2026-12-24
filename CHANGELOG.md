@@ -412,6 +412,26 @@ those are called out explicitly below.
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, also
   when the XML already had a label, and could add that label file to the project.
+
+- **Re-indexing a file now stores the same as a full index build.** It runs after every create
+  and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
+  a class extension disappeared from `search(type="class-extension")`, an edited table kept its
+  old relations and indexes, a menu item lost its target, and a map its methods. Deleting an
+  object also left its details behind, such as a privilege's entry points. Objects re-indexed by
+  an earlier version stay incomplete until they are re-indexed again or the index is rebuilt.
+
+- **A license code shows its license type.** `get_object_info` and `search` showed the text
+  `license-code` instead, for example `Module / license-code`, because the extractor overwrote
+  the type it had read from the file. They now show `Access / Number`, or only the group when
+  the file states no type. Extract the metadata and rebuild the index to correct existing entries.
+
+- **References that spell an object's name in another case are found.** X++ ignores case in
+  names, the index did not: 2 of 11 extensions of `SalesFormLetter` were missing, forms with a
+  menu item got "No menu items found", and the X++ checks rejected methods an extension adds.
+  The name columns of 13 index tables now ignore case. An existing index is upgraded once at
+  server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
+  it. If another process keeps the index locked for 30 s, the start fails and says why.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
@@ -639,13 +659,39 @@ those are called out explicitly below.
   and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
   the reply stopped after about 34 rows while the Total line still said "(showing 50)",
   and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
-  which `find_references` does not take. Its cap is now 12,000 characters, and with the
+  which `find_references` does not take. Its cap is now 16,000 characters, and with the
   xref database the reply lists as many of the rows `limit` asks for as fit below it,
   split between code and metadata as before; for a menu item it leaves room for the menu
   placements, so these are not cut either. The Total line, the headings and the footer
   count the rows in the reply, and the footer says the rest did not fit and how to reach
   them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
   elsewhere names the parameters that ask for less.
+- **`find_references` gives the whole answer in `structuredContent`.** Claude Code hands the
+  model that part instead of the text, so agents lost the notes and the advice, and got no
+  rows for a label. New fields: `notes` (all the text says beyond the other fields),
+  `listed`, `bySide` (code and metadata counts), `returnedByType`, `topCallers`,
+  `totalAtMost`, and `from` on each xref row. The rows are sized so that
+  `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
+  lists fewer than before.
+- **`find_references` reports the real total for a label with more than 500 references.** It
+  gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
+  range, because the lookup does not count code and metadata apart for a label.
+- **`find_references` refuses a line break inside a name.** It could add a line to the reply
+  that reads as a note from the server.
+
+- **`security_info(mode="coverage")` says when it does not know the object.** A misspelled
+  name, or an object the index does not hold yet, got the same "No menu items found" as an
+  object that has none, which reads as "not exposed". The reply now says that the coverage
+  is unknown, and how to check the name or index the file. An object asked for under the
+  wrong `objectType` is answered as what it is. Before, that worked only when the name was
+  typed in its exact case.
+
+- **`security_info(mode="coverage")` points from an extension to its base object.** Menu
+  items open the base object, not its extension, so an extension got "No menu items found",
+  also when users reach the object from the menu. The reply now says that extensions can't
+  have menu items and names the base object to ask for. A class extension can have one that
+  opens its own `main` method; its coverage is shown as before. For an extension of a kind
+  the mode does not trace, such as an enum, the reply says so.
 
 ### Dependencies
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
