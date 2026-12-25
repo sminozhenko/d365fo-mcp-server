@@ -36,7 +36,8 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
-import { bridgeSetsProperty } from '../xml/rootScalarWrite.js';
+import { bridgeSetsProperty, upsertRootScalar } from '../xml/rootScalarWrite.js';
+import { firstLeafText } from '../../utils/xmlScan.js';
 import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { modifyTypeFor } from '../specs/modifyObjectTypes.js';
@@ -673,14 +674,16 @@ export function defaultObjectLabelText(
   return [words[0], ...words.slice(1).map(w => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))].join(' ');
 }
 
-/** The table-level label properties the caller's XML has no element for; the rest is not written. */
-function labelsMissingFromXml(objectType: string, properties: unknown, xml: string): Record<string, unknown> | undefined {
-  if (objectType !== 'table' || !properties || typeof properties !== 'object') return undefined;
-  const beforeCollections = xml.split(/<(?:DeleteActions|FieldGroups|Fields)[\s/>]/)[0];
-  const missing = Object.entries(properties).filter(([key]) =>
-    (key === 'label' && !/<Label>/.test(beforeCollections)) ||
-    (key === 'developerDocumentation' && !/<DeveloperDocumentation>/.test(beforeCollections)));
-  return missing.length > 0 ? Object.fromEntries(missing) : undefined;
+/**
+ * The object-level label properties that go into the caller's XML: those it has no value for,
+ * on a table or an enum. Any other key is not written beside xmlContent.
+ */
+function labelsMissingFromXml(objectType: string, properties: unknown, xml: string): Record<string, unknown> {
+  const elements: Record<string, string> = objectType === 'table'
+    ? { label: 'Label', developerDocumentation: 'DeveloperDocumentation' }
+    : objectType === 'enum' ? { label: 'Label' } : {};
+  return Object.fromEntries(Object.entries((properties ?? {}) as Record<string, unknown>)
+    .filter(([key]) => Object.hasOwn(elements, key) && !firstLeafText(xml, elements[key])?.trim()));
 }
 
 /**
@@ -1491,80 +1494,6 @@ async function runCreate(
     // chose and could only infer from the file path.
     const renameNote = renameDisclosure(finalObjectName, args.objectName);
 
-    // ── Raw label text → a label reference, before anything is written ───────
-    // Measured over 1,515 real MCP calls: `labels` was called 268 times against
-    // 171 writes, and `labels → labels` was the most frequent consecutive pair in
-    // the corpus (177). The whole of that traffic is search-then-info-then-create,
-    // once per label, in front of a write that already carries the text. Doing it
-    // here costs one index lookup and, at most, the create that was going to
-    // happen anyway — and removes N round trips from every labelled object.
-    //
-    // An `@Ref` the caller passed is never touched, and autoCorrect=false keeps
-    // the old behaviour (raw text written as passed + the BP advisory), the same
-    // opt-out the modify path publishes.
-    //
-    // Source the writers will refuse (XppSplitError) skips it: this would create
-    // the labels, and the create then fails with "Nothing was written".
-    // A table or enum created with no label used to be written with its own NAME as
-    // the label: BPErrorLabelIsText on the object and on every enum-typed field and
-    // control that inherits it. Omitting it only trades that for BPErrorLabelNotDefined,
-    // so the label is derived from the name and resolved like any other raw text.
-    // Judged on the text the caller passed, before it becomes a label id.
-    const labelPrefixAdvice = labelPrefixNote(
-      args.objectType, finalObjectName, (args.properties as Record<string, unknown> | undefined)?.label);
-    // Not for xmlContent: that is the whole file, and it carries the label or leaves it out.
-    const defaultedLabel = !args.xmlContent && args.autoCorrect !== false && actualModelName &&
-      !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
-      ? defaultObjectLabelText(
-          args.objectType, args.properties, finalObjectName, resolveObjectPrefix(actualModelName as string))
-      : undefined;
-    if (defaultedLabel) {
-      args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
-    }
-    // Beside xmlContent only a table reads `properties`, and only what its XML leaves out:
-    // a label made for anything else would be used nowhere.
-    const labelProperties = args.xmlContent
-      ? labelsMissingFromXml(args.objectType, args.properties, args.xmlContent)
-      : args.properties as Record<string, unknown> | undefined;
-    const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
-      !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
-      ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
-          args.objectType,
-          labelProperties,
-          {
-            model: actualModelName as string,
-            packagePath: args.packagePath,
-            projectPath: projectPathToUse,
-            solutionPath: solutionPathToUse,
-            addToProject: args.addToProject,
-          },
-          context?.symbolIndex,
-        ))
-      : [];
-    if (args.xmlContent && labelProperties) args.properties = { ...(args.properties as Record<string, unknown>), ...labelProperties };
-    // No label file to hold it: write no label at all rather than the derived text
-    // (a literal where a label id belongs). xppbp then says LabelNotDefined, honestly.
-    let defaultedLabelNote = '';
-    if (defaultedLabel) {
-      const props = args.properties as Record<string, unknown>;
-      if (props.label === defaultedLabel) {
-        delete props.label;
-        defaultedLabelNote = `
-
-⚠️ ${finalObjectName} has no label: none was given and no label file could hold one, ` +
-          `so no <Label> was written (xppbp: BPErrorLabelNotDefined). Pass properties.label = a label id.`;
-      } else {
-        defaultedLabelNote = `
-
-📝 Note: no label was given for ${finalObjectName}; the label above was derived from its ` +
-          `name ("${defaultedLabel}"). Replace it with a real one: modify-property Label = @File:Id.`;
-      }
-    }
-    const labelAutoNote = defaultedLabelNote + labelPrefixAdvice + (autoLabelNotes.length > 0
-      ? `\n\n${autoLabelNotes.map(n => `📝 Note: ${n}`).join('\n')}\n` +
-        `(Pass autoCorrect=false to have raw label text written as-is and reported as a BP risk instead.)`
-      : '');
-
     // Determine object folder based on type
     // Same map the project registration and the disk lookup use (metadata/aotFolders.ts).
 
@@ -1595,6 +1524,88 @@ async function runCreate(
     actualModelName = target.modelName;
     const targetNote = packageAliasNote + target.notes.map(n => `\n${n}`).join('');
     if (outcome) Object.assign(outcome, { filePath: normalizedFullPath, diskPath });
+
+    // Known before the label step: an existing object gets no label nobody asked for.
+    let fileExisted = false;
+    try {
+      await fs.access(diskPath);
+      fileExisted = true;
+    } catch {
+      // File does not exist — normal creation path
+    }
+
+    // ── Raw label text → a label reference, before anything is written ───────
+    // Measured over 1,515 real MCP calls: `labels` was called 268 times against
+    // 171 writes, and `labels → labels` was the most frequent consecutive pair in
+    // the corpus (177). The whole of that traffic is search-then-info-then-create,
+    // once per label, in front of a write that already carries the text. Doing it
+    // here costs one index lookup and, at most, the create that was going to
+    // happen anyway — and removes N round trips from every labelled object.
+    //
+    // An `@Ref` the caller passed is never touched, and autoCorrect=false keeps
+    // the old behaviour (raw text written as passed + the BP advisory), the same
+    // opt-out the modify path publishes.
+    //
+    // Source the writers will refuse (XppSplitError) skips it: this would create
+    // the labels, and the create then fails with "Nothing was written".
+    // A table or enum created with no label used to be written with its own NAME as
+    // the label: BPErrorLabelIsText on the object and on every enum-typed field and
+    // control that inherits it. Omitting it only trades that for BPErrorLabelNotDefined,
+    // so the label is derived from the name and resolved like any other raw text.
+    // Judged on the text the caller passed, before it becomes a label id.
+    const labelPrefixAdvice = labelPrefixNote(
+      args.objectType, finalObjectName, (args.properties as Record<string, unknown> | undefined)?.label);
+    const resolveLabels = args.autoCorrect !== false && actualModelName && !(fileExisted && !args.overwrite) &&
+      !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties);
+    const defaultedLabel = resolveLabels && !fileExisted && !(args.xmlContent && firstLeafText(args.xmlContent, 'Label')?.trim())
+      ? defaultObjectLabelText(
+          args.objectType, args.properties, finalObjectName, resolveObjectPrefix(actualModelName as string))
+      : undefined;
+    if (defaultedLabel) {
+      args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
+    }
+    // Beside xmlContent only these are written: a label made for anything else would be used nowhere.
+    const labelProperties = args.xmlContent
+      ? labelsMissingFromXml(args.objectType, args.properties, args.xmlContent)
+      : args.properties as Record<string, unknown> | undefined;
+    const autoLabelNotes = resolveLabels
+      ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
+          args.objectType,
+          labelProperties,
+          {
+            model: actualModelName as string,
+            packagePath: args.packagePath,
+            projectPath: projectPathToUse,
+            solutionPath: solutionPathToUse,
+            addToProject: args.addToProject,
+          },
+          context?.symbolIndex,
+        ))
+      : [];
+    // No label file to hold it: write no label at all rather than the derived text
+    // (a literal where a label id belongs). xppbp then says LabelNotDefined, honestly.
+    let defaultedLabelNote = '';
+    if (defaultedLabel) {
+      const props = labelProperties as Record<string, unknown>;
+      if (props.label === defaultedLabel) {
+        delete props.label;
+        delete (args.properties as Record<string, unknown>).label;
+        defaultedLabelNote = `
+
+⚠️ ${finalObjectName} has no label: none was given and no label file could hold one, ` +
+          `so no <Label> was written (xppbp: BPErrorLabelNotDefined). Pass properties.label = a label id.`;
+      } else {
+        defaultedLabelNote = `
+
+📝 Note: no label was given for ${finalObjectName}; the label above was derived from its ` +
+          `name ("${defaultedLabel}"). Replace it with a real one: modify-property Label = @File:Id.`;
+      }
+    }
+    if (args.xmlContent) args.properties = args.properties && { ...(args.properties as Record<string, unknown>), ...labelProperties };
+    const labelAutoNote = defaultedLabelNote + labelPrefixAdvice + (autoLabelNotes.length > 0
+      ? `\n\n${autoLabelNotes.map(n => `📝 Note: ${n}`).join('\n')}\n` +
+        `(Pass autoCorrect=false to have raw label text written as-is and reported as a BP risk instead.)`
+      : '');
 
     // Ensure directory exists (create if needed)
     const directory = path.dirname(diskPath);
@@ -1641,15 +1652,6 @@ async function runCreate(
       throw new Error(
         `Failed to create directory ${directory}: ${mkdirError instanceof Error ? mkdirError.message : 'Unknown error'}${hint}`
       );
-    }
-
-    // Check if file already exists
-    let fileExisted = false;
-    try {
-      await fs.access(diskPath);
-      fileExisted = true;
-    } catch {
-      // File does not exist — normal creation path
     }
 
     if (fileExisted) {
@@ -2410,6 +2412,9 @@ async function runCreate(
       });
       xmlContent = r.xml;
       tableHonestyReport = renderMenuItemBpNote(r);
+    } else if (args.objectType === 'enum' && args.xmlContent && typeof labelProperties?.label === 'string') {
+      const labelled = upsertRootScalar(xmlContent, 'Label', labelProperties.label);
+      if (labelled?.ok) xmlContent = labelled.xml;
     }
 
     // Whatever the source of the text (the template, or the caller's own xmlContent).

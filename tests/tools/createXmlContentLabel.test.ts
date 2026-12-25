@@ -1,5 +1,6 @@
 /**
- * d365fo_file create with xmlContent: no label is created that the file does not use.
+ * d365fo_file create and labels: a new table or enum without a label gets one made from its name,
+ * an existing one does not, and no label is created that the file does not use.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
@@ -194,44 +195,76 @@ beforeEach(() => {
   vi.mocked(resolveOrCreateLabelRef).mockClear();
 });
 
-describe('a label derived from the name', () => {
+const NO_LABEL = TABLE.replace(/\t<Label>.*\n/, '');
+const enumXml = (label = '') =>
+  '<?xml version="1.0" encoding="utf-8"?>\n<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n' +
+  `\t<Name>ContosoRentStatus</Name>\n${label}\t<UseEnumValue>No</UseEnumValue>\n\t<EnumValues />\n</AxEnum>\n`;
+const askedText = () => vi.mocked(resolveOrCreateLabelRef).mock.calls.map(c => c[0].text);
+
+describe.each([
+  ['table', 'ContosoRentStaging', NO_LABEL, TABLE, 'Contoso rent staging'],
+  ['enum', 'ContosoRentStatus', enumXml(), enumXml('\t<Label>@ContosoExt:Status</Label>\n'), 'Contoso rent status'],
+] as const)('label of a %s from xmlContent', (type, name, without, withLabel, derived) => {
+  it('new, none given: made from the name and written', async () => {
+    const r = await write(type, name, { xmlContent: without });
+    expect(r.isError, r.text).toBeFalsy();
+    expect(askedText()).toEqual([derived]);
+    expect(r.xml.match(/<Label>.*<\/Label>/g)).toEqual(['<Label>@ContosoExt:Derived</Label>']);
+    expect(r.text).toContain('derived from its name');
+  });
+
+  it('new, no label file can hold it: no label is written, and the reply says so', async () => {
+    vi.mocked(resolveOrCreateLabelRef).mockResolvedValueOnce(null);
+    const r = await write(type, name, { xmlContent: without });
+    expect(r.xml).not.toContain('<Label>');
+    expect(r.text).toContain('BPErrorLabelNotDefined');
+    expect(r.text).not.toContain('BPErrorLabelIsText');
+  });
+
+  it('existing, none given: nothing is added', async () => {
+    const r = await write(type, name, { xmlContent: without, overwrite: true }, withLabel);
+    expect(r.isError, r.text).toBeFalsy();
+    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
+    expect(r.xml).not.toContain('<Label>');
+  });
+
   it.each([
     ['new', undefined],
-    ['existing', TABLE],
-  ])('is not made for xmlContent, %s table', async (_n, old) => {
-    const r = await write('table', 'ContosoRentStaging', { xmlContent: TABLE, overwrite: !!old }, old);
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-    expect(r.xml).toContain('<Label>@ContosoExt:RentStaging</Label>');
-  });
-
-  it('is not made for an enum from xmlContent', async () => {
-    const xml =
-      '<?xml version="1.0" encoding="utf-8"?>\n<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n' +
-      '\t<Name>ContosoRentStatus</Name>\n\t<EnumValues />\n</AxEnum>\n';
-    const r = await write('enum', 'ContosoRentStatus', { xmlContent: xml });
-    expect(r.isError, r.text).toBeFalsy();
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-  });
-
-  it('is not made from properties.label when the XML has a label', async () => {
-    const r = await write('table', 'ContosoRentStaging', { xmlContent: TABLE, properties: { label: 'Rent' } });
-    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
-    expect(r.text).not.toContain('BPErrorLabelIsText');
-    expect(r.text).toContain('Ignored properties: label');
-  });
-
-  it('is made from properties.label, and used, when the XML has none', async () => {
-    const xmlContent = TABLE.replace(/\t<Label>.*\n/, '');
-    const r = await write('table', 'ContosoRentStaging', { xmlContent, properties: { label: 'Rent' } });
-    expect(resolveOrCreateLabelRef).toHaveBeenCalledOnce();
+    ['existing', withLabel],
+  ])('%s, properties.label given and none in the XML: that one is used', async (_n, old) => {
+    const r = await write(type, name, { xmlContent: without, properties: { label: 'Rent' }, overwrite: !!old }, old);
+    expect(askedText()).toEqual(['Rent']);
     expect(r.xml).toContain('<Label>@ContosoExt:Derived</Label>');
+    expect(r.text).not.toContain('Ignored properties');
   });
 
-  it('is still made for a table created from properties', async () => {
-    const r = await write('table', 'ContosoRentStaging', {
-      properties: { fields: [{ name: 'RentId', type: 'String' }] },
-    });
+  it.each([
+    ['new', undefined],
+    ['existing', withLabel],
+  ])('%s, label in the XML: it stays and no other is made', async (_n, old) => {
+    const label = /<Label>.*<\/Label>/.exec(withLabel)![0];
+    const r = await write(type, name, { xmlContent: withLabel, properties: { label: 'Rent' }, overwrite: !!old }, old);
+    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
+    expect(r.xml.match(/<Label>.*<\/Label>/g)).toEqual([label]);
+    expect(r.text).toContain('Ignored properties: label');
+    expect(r.text).not.toContain('BPErrorLabelIsText');
+  });
+});
+
+describe('label of a table from properties', () => {
+  const properties = { fields: [{ name: 'RentId', type: 'String' }] };
+
+  it('new: made from the name', async () => {
+    const r = await write('table', 'ContosoRentStaging', { properties });
     expect(r.isError, r.text).toBeFalsy();
-    expect(resolveOrCreateLabelRef).toHaveBeenCalled();
+    expect(askedText()).toEqual(['Contoso rent staging']);
+  });
+
+  it('existing and refused: no label is made', async () => {
+    const r = await write('table', 'ContosoRentStaging', { properties: { ...properties, label: 'Rent' } }, TABLE);
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('already exists');
+    expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
+    expect(r.xml).toBe(lf(TABLE));
   });
 });
