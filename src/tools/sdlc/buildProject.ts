@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'child_process';
 import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import {
-  bpCheckStep, dbSyncStep, deploySteps, failedStep, mergeSyncSteps, restartStep, stepsField, xrefStep,
+  bpCheckStep, dbSyncStep, deploySteps, failedStep, mergeOwnSteps, mergeSyncSteps, restartStep, stepsField, syncFailureText,
+  xrefStep,
   STEP_FINDINGS_CAP, type BuildStep, type BuildSteps,
 } from './buildSteps.js';
 import util from 'util';
@@ -1749,6 +1750,9 @@ async function finishRestartWorkflow(
 // toolSchemas/index.ts. It is NOT in mcpServer.ts; that file only spreads
 // the aggregated array into the ListTools response.
 
+const SYNC_FAILED_HEADLINE = '⚠️ Build succeeded; database sync FAILED';
+const DEPLOY_FAILED_HEADLINE = '⚠️ Build succeeded; deployment FAILED';
+
 // ---------------------------------------------------------------------------
 // Render the final result of a finished build (succeeded or failed) as the
 // MCP response payload. Shared between the "existing finished state" branch
@@ -1881,10 +1885,11 @@ async function renderFinishedBuildResult(
   const xrefSection = describeXrefPass(finalState.xref, asksFor(params?.xref), succeeded, targetModel);
   // After the steps: a failed sync or deployment must not stand under a green headline.
   const statusIcon    = !succeeded ? '❌ Build FAILED' :
-    sync.failed ? '⚠️ Build succeeded; database sync FAILED' :
-    deployment.failed ? '⚠️ Build succeeded; deployment FAILED' :
-    runtimeWarning ? '⚠️ Build succeeded; AOS requires attention' :
+    // First: `steps` has the sync, the deployment and the restart, but not these.
     patternsBlock ? '❌ Compiled; form pattern errors a pipeline build rejects' :
+    sync.failed ? SYNC_FAILED_HEADLINE :
+    deployment.failed ? DEPLOY_FAILED_HEADLINE :
+    runtimeWarning ? '⚠️ Build succeeded; AOS requires attention' :
     odataMissing.length > 0 ? '⚠️ Build succeeded; OData actions missing' :
     patternErrors.length > 0 ? '⚠️ Build succeeded; form pattern errors' :
     xrefFailed ? '⚠️ Build succeeded; cross-references not refreshed' :
@@ -2190,7 +2195,7 @@ async function runPostBuildDbSync(
       .map((c: any) => c.text)
       .join('\n')
       .trim();
-    if (!text) return { section: '', failed: false, step: failedStep('') };
+    if (!text) return { section: '\n\n⚠️ The database sync gave no output, so nothing shows that it ran.', failed: true, step: failedStep('') };
     // dbSyncTool sets isError when the sync fails. Dropping it put a ❌ at the
     // bottom of a response headed ✅ Build succeeded, with the flag unset — and
     // since trigger_db_sync is no longer published, this is the only sync path
@@ -2201,9 +2206,7 @@ async function runPostBuildDbSync(
       : '--- Database sync (dbSync) ---';
     const synced = failed ? undefined : syncedScope(result?.syncedScope);
     const saved = failed ? await writeFile(logFile, text, 'utf-8').then(() => logFile, () => undefined) : undefined;
-    // The first line has the verdict and why; after it come SyncEngine's parameters and output.
-    const verdict = text.split('\n')[0].includes(' — ') ? text.split('\n')[0] : text;
-    const step = failed ? failedStep(verdict, saved) : dbSyncStep(!tables, synced, result?.notInIndex);
+    const step = failed ? failedStep(syncFailureText(text), saved) : dbSyncStep(!tables, synced, result?.notInIndex);
     return { section: `\n\n${heading}\n${text}`, failed, step, ...(synced ? { synced } : {}) };
   } catch (e: any) {
     const section = `\n\n⚠️ dbSync requested but could not run: ${e?.message ?? e}`;
@@ -2552,10 +2555,14 @@ async function resultCollectedElsewhere(
       const shownSteps = result.structuredContent?.steps as BuildSteps | undefined;
       const xref = result.structuredContent?.status === 'succeeded' && !shownSteps?.xref
         ? xrefStep(undefined, asksFor(params?.xref)) : undefined;
+      const steps = mergeOwnSteps(shownSteps, { ...stepsField({ xref }).steps, ...extra.steps, ...unknown.steps });
+      // The shared headline does not know of a step that failed here, so it is said first.
+      const ownFailure = !extra.failed ? ''
+        : `${'deploy' in extra.steps ? DEPLOY_FAILED_HEADLINE : SYNC_FAILED_HEADLINE} (run by this call)\n\n`;
       return {
         ...result,
-        structuredContent: { ...result.structuredContent, ...stepsField({ ...shownSteps, xref: shownSteps?.xref ?? xref, ...extra.steps, ...unknown.steps }) },
-        content: [{ type: 'text', text: note + (result.content[0]?.text ?? '') + extra.section + unknown.text }],
+        structuredContent: { ...result.structuredContent, ...stepsField(steps) },
+        content: [{ type: 'text', text: ownFailure + note + (result.content[0]?.text ?? '') + extra.section + unknown.text }],
         ...(result.isError || extra.failed || unknown.isError ? { isError: true } : {}),
       };
     } catch { /* say what this call knows on its own */ }

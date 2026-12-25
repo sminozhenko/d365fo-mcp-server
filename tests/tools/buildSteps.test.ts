@@ -10,6 +10,10 @@ const m = vi.hoisted(() => ({
   sync: vi.fn(),
   scan: vi.fn(),
   bp: vi.fn(),
+  check: vi.fn(),
+  deploy: vi.fn(),
+  restart: vi.fn(),
+  patterns: vi.fn(),
 }));
 vi.mock('fs/promises', () => ({
   readFile: vi.fn(async (p: string) => {
@@ -65,6 +69,18 @@ vi.mock('../../src/tools/sdlc/runBpCheck.js', () => ({ runBpCheckTool: m.bp, par
 vi.mock('../../src/tools/sdlc/odataActionGuard.js', async () => ({
   ...(await vi.importActual<any>('../../src/tools/sdlc/odataActionGuard.js')),
   scanODataActions: m.scan,
+}));
+vi.mock('../../src/tools/sdlc/udeDeploy.js', () => ({
+  checkDeployPrerequisites: m.check,
+  signInForDeploy: async () => undefined,
+  platformVersionRefusal: async () => undefined,
+  udePackagePaths: async () => ({ customPackagesPath: 'C:\\Packages', microsoftPackagesPath: 'C:\\Packages' }),
+  deployModelToUde: m.deploy,
+}));
+vi.mock('../../src/tools/sdlc/aosRuntime.js', () => ({ restartAosRuntime: m.restart }));
+vi.mock('../../src/tools/sdlc/formPatternGuard.js', async () => ({
+  ...(await vi.importActual<any>('../../src/tools/sdlc/formPatternGuard.js')),
+  scanFormPatternErrors: m.patterns,
 }));
 import { buildProjectTool } from '../../src/tools/sdlc/buildProject.js';
 import { bpCheckStep, deploySteps, restartStep, xrefStep } from '../../src/tools/sdlc/buildSteps.js';
@@ -122,6 +138,9 @@ beforeEach(() => {
   m.metadata.mockResolvedValue({ success: true, skipped: false, message: 'Generated' });
   m.scan.mockResolvedValue({ recompiled: [], missing: [], runtimeFile: null, errors: [] });
   m.bp.mockResolvedValue(bpAnswer('✅ BP Check: no new findings', 0));
+  m.check.mockResolvedValue({ ok: true, dataverse: { url: 'https://contoso-dev.crm.dynamics.com' } });
+  m.restart.mockResolvedValue({ status: 'ready', message: 'AOS ready' });
+  m.patterns.mockResolvedValue({ errors: [], formsChecked: 0, unreadable: [] });
   m.sync.mockImplementation(async (args: any) =>
     textAnswer('✅ DB Sync completed (80s)', { syncedScope: args.tables ?? ['ContosoRentEquipmentTable'] }),
   );
@@ -261,6 +280,99 @@ describe('build_d365fo_project steps in structuredContent', () => {
   }, 20_000);
 });
 
+describe('steps that fail', () => {
+  const synced = textAnswer('✅ DB Sync completed (8s)', { syncedScope: ['ContosoRentEquipmentTable'] });
+  const syncFailed = textAnswer('❌ DB Sync failed — SyncEngine never reported completion (9s)', { isError: true });
+
+  it('keeps the build mode in the reply', async () => {
+    expect((await build({ dbSync: true })).mode).toBe('incremental');
+    m.files.clear();
+    expect((await build({ fullBuild: true })).mode).toBe('full build');
+  });
+
+  it('names a deployment log only when the deployment wrote one', async () => {
+    m.check
+      .mockResolvedValueOnce({ ok: true, dataverse: {} })
+      .mockResolvedValueOnce({ ok: false, message: 'Sign-in expired. Nothing was built.' });
+    const early = await build({ deploy: true });
+    expect(early.summary).toContain('deployment FAILED');
+    expect(early.steps.deploy).toEqual({ status: 'failed', reason: 'Sign-in expired. Nothing was deployed.' });
+    m.files.clear();
+    // As udeDeploy.ts words it: the text ends with the log it wrote.
+    m.deploy.mockImplementation(async (o: any) => ({
+      failed: true,
+      section: `\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ Upload failed.\nLog: ${o.logFile}`,
+    }));
+    const late = await build({ deploy: true, dbSync: true });
+    expect(late.steps.deploy).toMatchObject({ status: 'failed', log: expect.stringMatching(/\.deploy\.log$/) });
+    expect(late.steps.dbSync).toMatchObject({ status: 'failed' });
+  });
+
+  it('restarts the AOS and says so, or says what blocked it', async () => {
+    const restart = { restartAos: true, aosUrl: 'https://dev.example.test/', dbSync: true };
+    expect((await build(restart)).steps).toMatchObject({ dbSync: { status: 'ok' }, restartAos: 'ok' });
+    m.files.clear();
+    m.sync.mockResolvedValue(syncFailed);
+    expect((await build(restart)).steps).toMatchObject({
+      dbSync: { status: 'failed' },
+      restartAos: { status: 'notRun', reason: expect.stringContaining('sync did not succeed') },
+    });
+  });
+
+  it('gives the cause of a sync that timed out, which dbSync.ts puts after all output', async () => {
+    m.sync.mockResolvedValue(
+      textAnswer(
+        `❌ DB Sync failed:\n\n=== SyncEngine Parameters ===\n${'TableList: \n'.repeat(80)}SyncEngine timed out after 15 minutes`,
+        { isError: true },
+      ),
+    );
+    expect((await build({ dbSync: true })).steps.dbSync.reason).toBe(
+      'DB Sync failed: SyncEngine timed out after 15 minutes',
+    );
+  });
+
+  it('fails the build reply when the sync gave no output', async () => {
+    m.sync.mockResolvedValue(textAnswer(''));
+    expect(await build({ dbSync: true })).toMatchObject({ ok: false, steps: { dbSync: { status: 'failed' } } });
+  });
+
+  it('keeps form pattern errors in the summary when the sync failed too', async () => {
+    m.patterns.mockResolvedValue({
+      errors: [{ form: 'ContosoRentForm', rule: 'FP001', path: 'Design', excerpt: 'x' }],
+      formsChecked: 1,
+      unreadable: [],
+    });
+    m.sync.mockResolvedValue(syncFailed);
+    const sc = await build({ dbSync: true });
+    expect(sc.summary).toContain('form pattern errors');
+    expect(sc.steps.dbSync).toMatchObject({ status: 'failed' });
+  });
+
+  it.each([
+    ['of the build it waited on', syncFailed, synced],
+    ['of its own', synced, syncFailed],
+  ])(
+    'tells a waiting call about a failed sync %s',
+    async (_which, shared, own) => {
+      m.sync.mockResolvedValueOnce(shared).mockResolvedValueOnce(own);
+      const first = buildProjectTool({ modelName: 'ContosoExt', dbSync: true }, {});
+      for (let i = 0; i < 200 && m.children.length === 0; i++) await sleep(50);
+      await sleep(1_100);
+      const second = buildProjectTool({ modelName: 'ContosoExt', dbSync: ['ContosoOtherTable'] }, {});
+      await sleep(1_200);
+      await finish();
+      await first;
+      const sc = withStructuredContent('build_d365fo_project', await second).structuredContent;
+      expect(sc).toMatchObject({
+        ok: false,
+        summary: expect.stringContaining('database sync FAILED'),
+        steps: { dbSync: { status: 'failed' } },
+      });
+    },
+    20_000,
+  );
+});
+
 describe('step entries', () => {
   it('bpCheck: a baseline is not required, and notes that change the reading stay', () => {
     expect(bpCheckStep('✅ BP Check: no findings', { findings: [] })).toBe('ok');
@@ -302,8 +414,16 @@ describe('step entries', () => {
       dbSync: { status: 'ok', scope: 'full' },
     });
     expect(
-      deploySteps('\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ Timed out', true, true, 'd.log'),
-    ).toMatchObject({ deploy: { status: 'failed', reason: 'Timed out', log: 'd.log' }, dbSync: { status: 'failed' } });
+      deploySteps(
+        '\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ Timed out. Log: d.log',
+        true,
+        true,
+        'd.log',
+      ),
+    ).toMatchObject({
+      deploy: { status: 'failed', reason: 'Timed out. Log: d.log', log: 'd.log' },
+      dbSync: { status: 'failed' },
+    });
   });
 
   it('restartAos: blocked is not run, not ready is failed', () => {

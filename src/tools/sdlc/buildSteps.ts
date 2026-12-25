@@ -40,6 +40,18 @@ export function failedStep(text: string, log?: string): BuildStepDetail {
   return { status: 'failed', reason: stepReason(text) || 'The step gave no output.', ...(log ? { log } : {}) };
 }
 
+/**
+ * The part of a failed sync's text that says why: its first line, or, when that is only
+ * "DB Sync failed:", the last one, since the error comes after SyncEngine's whole output.
+ */
+export function syncFailureText(text: string): string {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (lines[0]?.includes(' — ')) return lines[0];
+  return /DB Sync failed:\s*$/.test(lines[0] ?? '') && lines.length > 1
+    ? `${lines[0]} ${lines[lines.length - 1]}`
+    : text;
+}
+
 /** What in the text of a BP check changes how its findings are read. */
 function bpNotes(text: string): string[] {
   const incomplete = /^.*? — (INCOMPLETE: .*?)(?= — NOT checked|$)/m.exec(text.split('\n')[0]);
@@ -113,7 +125,8 @@ export function mergeSyncSteps(
 export function deploySteps(section: string, failed: boolean, syncAsked: boolean, log?: string): BuildSteps {
   if (failed) {
     return {
-      deploy: failedStep(section, log),
+      // A deployment that fails before the upload writes no log; its text names the log it wrote.
+      deploy: failedStep(section, log && section.includes(log) ? log : undefined),
       ...(syncAsked ? { dbSync: { status: 'failed', reason: 'It is part of the deployment, which failed.' } } : {}),
     };
   }
@@ -149,6 +162,16 @@ export function restartStep(result: { status: string; message: string } | undefi
   if (!result || result.status === 'blocked')
     return { status: 'notRun', reason: stepReason(result?.message ?? 'The restart was not attempted.') };
   return failedStep(result.message);
+}
+
+/**
+ * The steps of a shared build result with those a waiting call ran itself. A failure in the
+ * shared result stays, because its `ok: false` and headline stay too.
+ */
+export function mergeOwnSteps(shared: BuildSteps | undefined, own: BuildSteps): BuildSteps {
+  const failures = Object.entries(shared ?? {}).filter(([, s]) => s !== 'ok' && s.status === 'failed');
+  const ownFailures = Object.entries(own).filter(([, s]) => s !== 'ok' && s.status === 'failed');
+  return { ...shared, ...own, ...Object.fromEntries([...failures, ...ownFailures]) };
 }
 
 /** `{ steps }` for a structuredContent, or nothing when no step was asked for. */
