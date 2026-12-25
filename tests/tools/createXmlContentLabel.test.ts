@@ -2,6 +2,7 @@
  * d365fo_file create and labels: a new table or enum without a label gets one made from its name,
  * an existing one does not, and no label is created that the file does not use.
  */
+import * as path from 'path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
 import { resolveOrCreateLabelRef } from '../../src/tools/write/createLabel';
@@ -169,7 +170,8 @@ async function write(
   extra: Record<string, unknown>,
   onDisk?: string,
 ) {
-  const target = `K:\\PackagesLocalDirectory\\ContosoExt\\ContosoExt\\${FOLDER[objectType]}\\${objectName}.xml`;
+  // The path the tool reads and writes: joined natively, so the file is found on Linux too.
+  const target = path.join('K:\\PackagesLocalDirectory', 'ContosoExt', 'ContosoExt', FOLDER[objectType], `${objectName}.xml`);
   if (onDisk) files.set(target, onDisk);
   const r: any = await handleCreateD365File({
     method: 'tools/call',
