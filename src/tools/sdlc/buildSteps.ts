@@ -22,11 +22,11 @@ export type BuildStep = 'ok' | BuildStepDetail;
 export type BuildSteps = Partial<Record<BuildStepName, BuildStep>>;
 
 /** BP findings listed in a build reply; the rest is in the log the entry names. */
-export const STEP_FINDINGS_CAP = 20;
+const STEP_FINDINGS_CAP = 20;
 const REASON_CHARS = 400;
 
 /** The text of a failed step on one line, without the marks and headings around it. */
-export function stepReason(text: string): string {
+function stepReason(text: string): string {
   const line = text
     .split(/\r?\n/)
     .map(l => l.trim())
@@ -61,26 +61,39 @@ function bpNotes(text: string): string[] {
   ];
 }
 
+type BpStructured = Record<string, unknown> | undefined;
+
+const bpFindings = (structured: BpStructured): Array<Record<string, unknown>> =>
+  Array.isArray(structured?.findings) ? structured.findings : [];
+
+/** "completed with issues" without a parsed finding: the output has some the parser cannot read. */
+const bpUnread = (text: string, structured: BpStructured): boolean =>
+  bpFindings(structured).length === 0 && /^⚠️ BP Check completed with issues/u.test(text);
+
+/** Does the entry of this BP check leave out findings, so that it has to name the full output? */
+export function bpNeedsLog(text: string, structured: BpStructured): boolean {
+  const listed = bpFindings(structured).length;
+  const total = typeof structured?.newFindings === 'number' ? structured.newFindings : listed;
+  return bpUnread(text, structured) || total > Math.min(listed, STEP_FINDINGS_CAP);
+}
+
 /**
  * The bpCheck entry, from the text and the structuredContent of run_bp_check, with the names that
  * tool uses. Known findings are a count only: a build checks the whole model, which can have
- * thousands. The count is there because a finding is new once, also when nobody read that reply.
+ * thousands. The count stays because a finding is reported as new only once; the next run counts
+ * it as known.
  */
-export function bpCheckStep(text: string, structured: Record<string, unknown> | undefined, log?: string): BuildStep {
-  const all = Array.isArray(structured?.findings) ? (structured.findings as Array<Record<string, unknown>>) : [];
+export function bpCheckStep(text: string, structured: BpStructured, log?: string): BuildStep {
   const { newFindings, knownFindings } = structured ?? {};
   const counts = newFindings !== undefined ? { newFindings, knownFindings } : {};
-  const total = typeof newFindings === 'number' ? newFindings : all.length;
-  // "completed with issues" without a parsed finding: the output has some the parser cannot read.
-  const unread = all.length === 0 && /^⚠️ BP Check completed with issues/u.test(text);
   const notes = bpNotes(text);
   const extra = notes.length > 0 ? { notes } : {};
-  if (all.length === 0 && !unread) {
-    return Object.keys(counts).length + notes.length === 0 ? 'ok' : { status: 'ok', ...counts, ...extra };
-  }
-  const findings = all
+  const findings = bpFindings(structured)
     .slice(0, STEP_FINDINGS_CAP)
     .map(({ moniker, path, message }) => ({ ...(moniker ? { moniker } : {}), path, ...(message ? { message } : {}) }));
+  if (findings.length === 0 && !bpUnread(text, structured)) {
+    return newFindings === undefined && notes.length === 0 ? 'ok' : { status: 'ok', ...counts, ...extra };
+  }
   return {
     status: 'findings',
     ...counts,
@@ -88,7 +101,7 @@ export function bpCheckStep(text: string, structured: Record<string, unknown> | 
     ...(findings.length > 0
       ? { findings }
       : { reason: 'The output reports issues that could not be read as findings.' }),
-    ...((unread || total > findings.length) && log ? { log } : {}),
+    ...(log && bpNeedsLog(text, structured) ? { log } : {}),
   };
 }
 
@@ -99,11 +112,11 @@ type Scope = 'full' | string[] | undefined;
  * A finished sync. The tables are named only when the server chose them (`dbSync: true`), so
  * the caller can see that a table it changed is not among them.
  */
-export function dbSyncStep(scopeChosenHere: boolean, synced: Scope, notInIndex: string[] = []): BuildStep {
+export function dbSyncStep(serverChoseScope: boolean, synced: Scope, notInIndex: string[] = []): BuildStep {
   const scope =
-    !scopeChosenHere || synced === undefined ? {} : synced === 'full' ? { scope: 'full' } : { tables: synced };
-  const unknown = notInIndex.length > 0 ? { notInIndex } : {};
-  const fields = { ...scope, ...unknown };
+    !serverChoseScope || synced === undefined ? {} : synced === 'full' ? { scope: 'full' } : { tables: synced };
+  const missing = notInIndex.length > 0 ? { notInIndex } : {};
+  const fields = { ...scope, ...missing };
   return Object.keys(fields).length === 0 ? 'ok' : { status: 'ok', ...fields };
 }
 

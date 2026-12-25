@@ -49,7 +49,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
           properties: { severity: STR, object: STR, member: STR, line: INT, message: STR },
         },
       },
-      /** After a green compile, per step asked for (xref, bpCheck, dbSync, deploy, restartAos): "ok" or an object (buildSteps.ts). */
+      /** Per step asked for (xref, bpCheck, dbSync, deploy, restartAos), once the compile is green or its result was collected elsewhere: "ok" or an object (buildSteps.ts). */
       steps: { type: 'object' },
     },
   },

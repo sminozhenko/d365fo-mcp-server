@@ -225,7 +225,7 @@ describe('build_d365fo_project steps in structuredContent', () => {
     expect(m.files.get(step.log)).toContain('all of them');
   });
 
-  it('does not call a BP check that could not run clean', async () => {
+  it('reports a BP check that did not run as failed', async () => {
     m.bp.mockResolvedValue(
       textAnswer('❌ BP Check did NOT run — nothing was verified.\n\nModel: ContosoExt\n\nxppbp.exe printed its help', {
         isError: true,
@@ -237,7 +237,9 @@ describe('build_d365fo_project steps in structuredContent', () => {
       reason: 'BP Check did NOT run — nothing was verified. xppbp.exe printed its help',
     });
     expect(sc.ok).toBe(true); // the BP check stays advisory
-    m.files.clear();
+  });
+
+  it('reports a BP check that threw as failed', async () => {
     m.bp.mockRejectedValue(new Error('no xppbp.exe'));
     expect((await build({ bpCheck: true })).steps.bpCheck).toMatchObject({
       status: 'failed',

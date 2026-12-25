@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'child_process';
 import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import {
-  bpCheckStep, dbSyncStep, deploySteps, failedStep, mergeOwnSteps, mergeSyncSteps, restartStep, stepsField, syncFailureText,
+  bpCheckStep, bpNeedsLog, dbSyncStep, deploySteps, failedStep, mergeOwnSteps, mergeSyncSteps, restartStep, stepsField, syncFailureText,
   xrefStep,
-  STEP_FINDINGS_CAP, type BuildStep, type BuildSteps,
+  type BuildStep, type BuildSteps,
 } from './buildSteps.js';
 import util from 'util';
 import path from 'path';
@@ -1878,8 +1878,9 @@ async function renderFinishedBuildResult(
   }
   const ranRecord = finalState.jobId ? postBuildRanByJob.get(finalState.jobId) : undefined;
   if (ranRecord) ranRecord.dbSynced = sync.synced;
+  const deployLog = `${finalState.logFile}.deploy.log`;
   const deployment: StepResult = deploying && succeeded
-    ? await runPostBuildDeploy(postParams, targetModel, `${finalState.logFile}.deploy.log`, onProgress)
+    ? await runPostBuildDeploy(postParams, targetModel, deployLog, onProgress)
     : { section: '', failed: false };
   const syncSection = sync.section + deployment.section;
   const xrefSection = describeXrefPass(finalState.xref, asksFor(params?.xref), succeeded, targetModel);
@@ -1928,7 +1929,7 @@ async function renderFinishedBuildResult(
         xref: xrefStep(finalState.xref, asksFor(params?.xref)),
         bpCheck: bp.step,
         dbSync: sync.step,
-        ...(deploying ? deploySteps(deployment.section, deployment.failed, syncScope(postParams.dbSync) !== undefined, `${finalState.logFile}.deploy.log`) : {}),
+        ...(deploying ? deploySteps(deployment.section, deployment.failed, syncScope(postParams.dbSync) !== undefined, deployLog) : {}),
         restartAos: workflow ? restartStep(workflow.result) : undefined,
       }) : {}),
     },
@@ -2125,10 +2126,9 @@ async function runPostBuildBpCheck(
       .join('\n')
       .trim();
     const failed = result?.isError === true || !text;
-    const listed = result?.structuredContent?.findings?.length ?? 0;
     const long = text.length > BP_SECTION_CHAR_LIMIT;
     let saved: string | undefined;
-    if (fullOutputFile && text && (long || failed || listed > STEP_FINDINGS_CAP || (listed === 0 && !text.startsWith('✅')))) {
+    if (fullOutputFile && text && (long || failed || bpNeedsLog(text, result?.structuredContent))) {
       saved = await writeFile(fullOutputFile, text, 'utf-8').then(() => fullOutputFile, () => undefined);
     }
     const step = failed ? failedStep(text, saved) : bpCheckStep(text, result?.structuredContent, saved);
@@ -2493,20 +2493,21 @@ async function runRemainingPostBuild(
   let failed = false;
   const steps: BuildSteps = {};
   /** Runs the step under `key`, or joins the run another waiting call started; registered before any await. */
-  const step = async (label: string, keys: string[], run: () => Promise<StepResult>) => {
+  const step = async (
+    label: string, keys: string[], entries: (r: StepResult) => Parameters<typeof stepsField>[0], run: () => Promise<StepResult>,
+  ) => {
     const existing = keys.map(k => ran.started.get(k)).find(Boolean);
-    const result = existing ?? run();
-    if (!existing) ran.started.set(keys[0], result);
-    const { section: text, failed: stepFailed, step: entry } = await result;
-    section += text;
-    failed ||= stepFailed;
-    if (label.startsWith('deploy')) Object.assign(steps, deploySteps(text, stepFailed, syncScope(params.dbSync) !== undefined, `${logFile}.deploy.log`));
-    else if (entry) steps[label as 'bpCheck' | 'dbSync'] = entry;
+    const running = existing ?? run();
+    if (!existing) ran.started.set(keys[0], running);
+    const result = await running;
+    section += result.section;
+    failed ||= result.failed;
+    Object.assign(steps, stepsField(entries(result)).steps);
     ranHere.push(existing ? `${label}, run by another call waiting on this build` : label);
   };
 
   if (asksFor(params.bpCheck) && !ran.bpCheck) {
-    await step('bpCheck', ['bpCheck'], async () => ({
+    await step('bpCheck', ['bpCheck'], r => ({ bpCheck: r.step }), async () => ({
       ...await withHeartbeat(onProgress, `🔍 ${targetModel} built; running the best-practice check`,
         () => runPostBuildBpCheck(params, targetModel, context, `${logFile}.bp.txt`)),
       failed: false,
@@ -2518,14 +2519,16 @@ async function runRemainingPostBuild(
     // satisfies both.
     if (!ran.deploy || (asked !== undefined && ran.dbSync === undefined)) {
       const withSync = asked !== undefined;
+      const deployLog = `${logFile}.deploy.log`;
       await step(withSync ? 'deploy with dbSync' : 'deploy', withSync ? ['deploy:sync'] : ['deploy', 'deploy:sync'],
-        () => runPostBuildDeploy(params, targetModel, `${logFile}.deploy.log`, onProgress));
+        r => deploySteps(r.section, r.failed, withSync, deployLog),
+        () => runPostBuildDeploy(params, targetModel, deployLog, onProgress));
     }
   } else {
     // A sync that ran in the environment, as part of a deployment, is not a local one.
     const left = ran.deploy ? remainingSync(asked, undefined) : remainingSync(asked, ran.dbSync, ran.dbSynced);
     if (left !== undefined) {
-      await step('dbSync', [`dbSync:${JSON.stringify(left)}`], () =>
+      await step('dbSync', [`dbSync:${JSON.stringify(left)}`], r => ({ dbSync: r.step }), () =>
         withHeartbeat(onProgress, `🗄️ ${targetModel} built; synchronizing the database`,
           () => runPostBuildDbSync({ ...params, dbSync: left }, targetModel, context, `${logFile}.sync.log`)));
     }

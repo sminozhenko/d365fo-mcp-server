@@ -487,9 +487,10 @@ those are called out explicitly below.
   `dbSync`, `bpCheck` or `xref` could not tell whether they ran. The new field `steps` has
   an entry per step asked for, also for `deploy` and `restartAos`: `"ok"`, or an object
   with `status` (`ok`, `findings`, `failed`, `notRun`, `unconfirmed`) and what to act on.
-  `bpCheck` gives `newFindings`, `knownFindings` and the first 20 new findings, `dbSync: true`
-  the tables it synced, a failed step the reason and its log file. A failed sync or
-  deployment is now also in the first line of the reply, which said "✅ Build succeeded".
+  `bpCheck` lists the first 20 findings (with a baseline: the new ones, plus the counts
+  `newFindings` and `knownFindings`), `dbSync: true` the tables it synced, a failed step
+  the reason and, when there is one, its log file. A failed sync or deployment is now also
+  in the first line of the reply, which said "✅ Build succeeded".
 
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
