@@ -122,7 +122,7 @@ describe('tryBridgeReferences — label formatting', () => {
     expect(sc).toMatchObject({ source: 'xref', target: '@WAX2194', searched: true, total: 7, listed: 7 });
     expect(sc.bySide).toEqual([{ from: 'metadata', total: 4, listed: 4 }, { from: 'code', total: 3, listed: 3 }]);
     expect(sc.references).toHaveLength(7);
-    expect(sc.references.find((r: any) => r.path.startsWith('Form/'))).toMatchObject({
+    expect(sc.references.find((r: any) => r.path?.startsWith('Form/'))).toMatchObject({
       from: 'metadata', caller: 'Form AbatementCertificate_IN › ShowData › Text', model: 'ApplicationSuite',
     });
   });
