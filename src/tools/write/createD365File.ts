@@ -311,8 +311,16 @@ export function renderEquivalentModifyCall(
     : '';
   const modifyType = modifyTypeFor(objectType);
   if (ops.length === 0 || !modifyType) return splitNote;
+  // On a security object modify turns the text into a label itself.
+  const textLabels = objectType.startsWith('security-') ? [] : ops
+    .filter(o => /^(Label|HelpText|DeveloperDocumentation)$/i.test(String(o.propertyPath)) && isRawLabelText(o.propertyValue))
+    .map(o => o.propertyPath);
   return `${splitNote}\n\nApply what you passed to the object that is already there — ONE call:\n` +
-    `d365fo_file(action="modify", objectType="${modifyType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n`;
+    `d365fo_file(action="modify", objectType="${modifyType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n` +
+    (textLabels.length > 0
+      ? `${textLabels.join(', ')} is plain text and modify-property writes it as it is: get the id first with ` +
+        `labels(action="create", createIfMissing=true) and pass that.\n`
+      : '');
 }
 
 const CreateD365FileArgsSchema = z.object({

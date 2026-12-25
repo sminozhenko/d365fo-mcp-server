@@ -251,6 +251,12 @@ describe.each([
   });
 });
 
+it('a refused create with a label id suggests the call without a label note', async () => {
+  const r = await write('table', 'ContosoRentStaging', { properties: { label: '@ContosoExt:Rent' } }, TABLE);
+  expect(r.text).toContain('"propertyValue":"@ContosoExt:Rent"');
+  expect(r.text).not.toContain('is plain text');
+});
+
 describe('label of a table from properties', () => {
   const properties = { fields: [{ name: 'RentId', type: 'String' }] };
 
@@ -266,5 +272,8 @@ describe('label of a table from properties', () => {
     expect(r.text).toContain('already exists');
     expect(resolveOrCreateLabelRef).not.toHaveBeenCalled();
     expect(r.xml).toBe(lf(TABLE));
+    // modify-property writes the text as it is, so the suggested call needs a label id first.
+    expect(r.text).toContain('"propertyValue":"Rent"');
+    expect(r.text).toContain('Label is plain text');
   });
 });
