@@ -3,7 +3,7 @@
  *
  * Each reference used to repeat the caller, path and model of its method, so a method that
  * reads a field on five lines cost five full rows. Nothing may get lost by the grouping:
- * every line, every reference type, and the path wherever the caller does not give it.
+ * every line, every reference type and the path, which every kind of object has.
  */
 import { describe, expect, it } from 'vitest';
 import { groupByCaller, xrefData, type XrefRow } from '../../src/bridge/xrefAnswer';
@@ -25,6 +25,7 @@ describe('groupByCaller', () => {
       {
         from: 'code',
         caller: 'ContosoRentService.process',
+        path: '/Classes/ContosoRentService/Methods/process',
         model: 'ContosoExt',
         uses: { 'field-access': [42, 57], call: [88] },
       },
@@ -36,6 +37,8 @@ describe('groupByCaller', () => {
   });
 
   it.each([
+    ['a class method', 'ContosoRentService.process', '/Classes/ContosoRentService/Methods/process'],
+    ['a class', 'ContosoRentService', '/Classes/ContosoRentService'],
     ['a table method', 'ContosoRentTable.find', '/Tables/ContosoRentTable/Methods/find'],
     [
       'a form data source method',
@@ -43,15 +46,8 @@ describe('groupByCaller', () => {
       '/Forms/ContosoRentForm/DataSources/ContosoRentTable/Methods/write',
     ],
     ['a local function', 'ContosoRentService.process', '/Classes/ContosoRentService/Methods/process/addLine'],
-  ])('keeps the path of %s', (_, caller, path) => {
+  ])('gives the path of %s', (_, caller, path) => {
     expect(groupByCaller([method(1, 'call', { caller, path })])[0].path).toBe(path);
-  });
-
-  it.each([
-    ['a class', 'ContosoRentService', '/Classes/ContosoRentService'],
-    ['a caller that is the path', '/Classes/ContosoRentService/Methods/run', '/Classes/ContosoRentService/Methods/run'],
-  ])('leaves the path of %s out', (_, caller, path) => {
-    expect(groupByCaller([method(1, 'call', { caller, path })])[0]).not.toHaveProperty('path');
   });
 
   it('does not merge callers of one name in different places', () => {

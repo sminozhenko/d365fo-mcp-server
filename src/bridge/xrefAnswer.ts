@@ -77,8 +77,7 @@ export interface XrefRow {
 export interface XrefEntry {
   from: 'code' | 'metadata';
   caller: string;
-  /** Left out when `caller` says the same: a class or a class method. */
-  path?: string;
+  path: string;
   model?: string;
   /** Lines by reference type, one per reference: `{ call: [12, 40] }`. */
   uses?: Record<string, number[]>;
@@ -88,13 +87,9 @@ export interface XrefEntry {
   count?: number;
 }
 
-/** Whether `caller` alone gives the path: "C.m" for /Classes/C/Methods/m, "C" for /Classes/C. */
-const callerSaysPath = ({ caller, path }: XrefRow) =>
-  path === caller || path === `/Classes/${caller.replace('.', '/Methods/')}`;
-
 /**
  * One entry per caller, in the order of the rows. A row per reference repeated the caller,
- * path and model for each line of one method: half of what an agent read.
+ * path and model for each line of one method.
  */
 export function groupByCaller(rows: XrefRow[]): XrefEntry[] {
   const entries = new Map<string, XrefEntry>();
@@ -106,7 +101,7 @@ export function groupByCaller(rows: XrefRow[]): XrefEntry[] {
       entries.set(key, {
         from: r.from,
         caller: r.caller,
-        ...(callerSaysPath(r) ? {} : { path: r.path }),
+        path: r.path,
         ...(r.model ? { model: r.model } : {}),
         ...(r.line !== undefined ? { uses: { [r.referenceType ?? 'reference']: [r.line] } }
           : r.referenceType ? { referenceType: r.referenceType } : {}),
