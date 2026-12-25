@@ -32,6 +32,15 @@ const RUN = method(
 );
 const STOP = method('stop', '    public boolean stop(int _code)\n    {\n        return _code == 0;\n    }');
 
+const DATA_HANDLER = method(
+  'onOrderInserted',
+  '    [DataEventHandler(tableStr(CustTable), DataEventType::Inserted)]\n    public static void onOrderInserted(Common _sender, DataEventArgs _e)\n    {\n    }',
+);
+const FORM_HANDLER = method(
+  'onOrderWritten',
+  '    [FormDataSourceEventHandler(formDataSourceStr(CustTable, CustTable), FormDataSourceEventType::Written)]\n    public static void onOrderWritten(FormDataSource _sender, FormDataSourceEventArgs _e)\n    {\n    }',
+);
+
 const mapping = (map: string, ...fields: string[]) =>
   `<AxTableMapping><MappingTable>${map}</MappingTable><Connections>${fields
     .map(
@@ -51,6 +60,12 @@ const tableField = (name: string, edt: string) =>
 
 const viewField = (name: string) =>
   `<AxViewField i:type="AxViewFieldBound"><Name>${name}</Name><DataField>${name}</DataField><DataSource>Main</DataSource></AxViewField>`;
+
+/** Code of a form: its own methods, those of a data source and its field, and of a control. */
+const formCode = (form: string[], dataSource: string, field: string, control: string) =>
+  `<SourceCode><Methods xmlns="">${form.join('')}</Methods><DataSources xmlns=""><DataSource><Name>${dataSource}</Name><Methods>${RUN}</Methods>` +
+  `<Fields><Field><DataField>${field}</DataField><Methods>${STOP}</Methods></Field></Fields></DataSource></DataSources>` +
+  `<DataControls xmlns=""><Control><Name>${control}</Name><Type>Button</Type><Methods>${STOP}</Methods></Control></DataControls></SourceCode>`;
 
 const formDataSource = (name: string, table: string) =>
   `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table><AllowEdit>Yes</AllowEdit><AllowCreate>Yes</AllowCreate><AllowDelete>Yes</AllowDelete></AxFormDataSource>`;
@@ -99,6 +114,12 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     code('final class ContosoRentFormerExtension', RUN),
   ),
   both(
+    'AxClass',
+    'ContosoRentHandler',
+    code('public class ContosoRentHandler', DATA_HANDLER),
+    code('public class ContosoRentHandler', FORM_HANDLER, method('onOrderInserted', '    public static void onOrderInserted()\n    {\n    }')),
+  ),
+  both(
     'AxTable',
     'ContosoRentOrderTable',
     `${code('public class ContosoRentOrderTable extends common', RUN)}<Label>@ContosoExt:Order</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>OrderIdx</ClusteredIndex>` +
@@ -113,8 +134,8 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxForm',
     'ContosoRentOrder',
-    `<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
-    `<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
+    `${formCode([RUN], 'Orders', 'OrderId', 'PostButton')}<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
+    `${formCode([RUN, STOP], 'Customers', 'AccountNum', 'CloseButton')}<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
   ),
   both('AxQuery', 'ContosoRentQuery', '<Title>@ContosoExt:Order</Title>', '<Title>@ContosoExt:RentOrder</Title>'),
   both(

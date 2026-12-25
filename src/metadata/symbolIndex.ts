@@ -9,8 +9,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { gzipSync } from 'node:zlib';
 import type { XppSymbol } from './types.js';
+import { renderMethodSignature } from './xppDeclaration.js';
 import { clearObjectRows, writeObjectRows } from './objectRows.js';
+import { mayHaveEventHandlerAttribute, parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
+import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE, methodSourceFtsEnabled } from './methodSourceFtsSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
 import { upgradeReferenceTables } from './schemaUpgrades.js';
@@ -163,6 +166,8 @@ export interface XppSymbolIndexOptions {
   storeObjectSource?: boolean;
   /** How long opening waits for another process that is writing to the file (default 30 s). */
   lockWaitMs?: number;
+  /** index.methodSourceFts: keep symbols_source_fts over the full method source. Defaults to the setting. */
+  methodSourceFts?: boolean;
 }
 
 /**
@@ -450,6 +455,7 @@ export class XppSymbolIndex {
   private backgroundIndexBuilds: boolean;
   private deferFilePathIndexes: boolean;
   private readonly storeObjectSource: boolean;
+  private readonly methodSourceFts: boolean;
   private largeDbThresholdBytes: number;
   // Index-build workers still running. closeReadPool() cannot drain these (it only
   // owns the read pool), so track them to warn about the EXCLUSIVE-lock race and to
@@ -470,6 +476,7 @@ export class XppSymbolIndex {
     this.deferFilePathIndexes = options.deferFilePathIndexes === true;
     this.largeDbThresholdBytes = options.largeDbThresholdBytes ?? 200 * 1024 * 1024;
     this.storeObjectSource = options.storeObjectSource ?? storeObjectSourceEnabled();
+    this.methodSourceFts = options.methodSourceFts ?? methodSourceFtsEnabled();
     // Ensure database directory exists
     const dbDir = path.dirname(dbPath);
     if (!fs.existsSync(dbDir)) {
@@ -782,6 +789,11 @@ export class XppSymbolIndex {
       );
     `);
 
+    // Opt-in second FTS table over the complete method source (index.methodSourceFts).
+    // Created here when the setting is on; filled by the next full build (rebuild), and
+    // kept in step by its own triggers after that.
+    if (this.methodSourceFts) this.createSourceFtsTable();
+
     // Create triggers to keep FTS table in sync
     this.createFTSTriggers();
 
@@ -991,6 +1003,34 @@ export class XppSymbolIndex {
         PRIMARY KEY (node_type, property, value, model)
       );
       CREATE INDEX IF NOT EXISTS idx_ps_node_prop ON property_stats(node_type, property);
+    `);
+
+    // Static event handlers: one row per event handler attribute on a method
+    // (SubscribesTo, DataEventHandler, Form*EventHandler, Pre/PostHandlerFor), parsed
+    // once at index time by eventHandlerAttributes.ts. symbol_id points at the method
+    // row, and the trigger drops a handler row whenever its method row goes, so every
+    // delete path (clear a model, reindex a file) keeps the two in step.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS event_handlers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        symbol_id INTEGER,
+        handler_class TEXT NOT NULL,
+        handler_method TEXT NOT NULL,
+        model TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target_kind TEXT,
+        target TEXT NOT NULL,
+        member TEXT,
+        event TEXT,
+        attribute TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_eh_target ON event_handlers(target COLLATE NOCASE);
+      CREATE INDEX IF NOT EXISTS idx_eh_symbol ON event_handlers(symbol_id);
+      CREATE INDEX IF NOT EXISTS idx_eh_handler ON event_handlers(handler_class, handler_method, model);
+      CREATE INDEX IF NOT EXISTS idx_eh_model ON event_handlers(model);
+      CREATE TRIGGER IF NOT EXISTS symbols_eh_ad AFTER DELETE ON symbols WHEN old.type = 'method' BEGIN
+        DELETE FROM event_handlers WHERE symbol_id = old.id;
+      END;
     `);
 
     // Macro defines
@@ -1305,10 +1345,91 @@ export class XppSymbolIndex {
    * Dropped and recreated rather than CREATE-IF-NOT-EXISTS so databases still carrying the
    * earlier (broken) definitions are repaired on the next index run.
    */
+  private createSourceFtsTable(): void {
+    this.db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS ${METHOD_SOURCE_FTS_TABLE} USING fts5(
+        source,
+        content='symbols',
+        content_rowid='id'
+      );
+    `);
+  }
+
+  /** True when the database has the full-source FTS table (index.methodSourceFts). */
+  private hasSourceFtsTable(): boolean {
+    try {
+      return !!this.db.prepare(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`)
+        .get(METHOD_SOURCE_FTS_TABLE);
+    } catch {
+      return false;
+    }
+  }
+
+  /** True when a build has filled symbols_source_fts. */
+  private sourceFtsBuilt(): boolean {
+    try {
+      return !!this.db.prepare('SELECT 1 AS x FROM _index_meta WHERE key = ?').get(METHOD_SOURCE_FTS_META);
+    } catch {
+      return false; // A new database: _index_meta does not exist yet.
+    }
+  }
+
+  private dropSourceFtsTriggers(): void {
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ai;');
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ad;');
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_au;');
+  }
+
+  /**
+   * Fill symbols_source_fts from symbols in one pass, or drop it when the setting was
+   * turned off. Runs where symbols_fts is rebuilt, so the setting takes effect at the
+   * next full build in both directions.
+   */
+  private rebuildSourceFts(): void {
+    if (!this.methodSourceFts) {
+      if (this.hasSourceFtsTable()) {
+        this.dropSourceFtsTriggers();
+        this.db.exec(`DROP TABLE IF EXISTS ${METHOD_SOURCE_FTS_TABLE};`);
+        this.db.prepare('DELETE FROM _index_meta WHERE key = ?').run(METHOD_SOURCE_FTS_META);
+        log.info('Dropped the full method source FTS table (index.methodSourceFts is off)');
+      }
+      return;
+    }
+    this.createSourceFtsTable();
+    this.dropSourceFtsTriggers();
+    const start = Date.now();
+    this.db.exec(`INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}) VALUES('rebuild');`);
+    this.db.prepare('INSERT OR REPLACE INTO _index_meta (key, value) VALUES (?, ?)')
+      .run(METHOD_SOURCE_FTS_META, new Date().toISOString());
+    this.createFTSTriggers();
+    log.ok(`Full method source FTS rebuilt in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  }
+
   private createFTSTriggers(): void {
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
+
+    // The full-source table (index.methodSourceFts) is external-content like symbols_fts,
+    // so it needs the same three triggers, over the one column it indexes.
+    // Only once a build filled it: FTS5 answers a 'delete' for a row it never had with
+    // "database disk image is malformed", so on a created but empty table every re-index
+    // after turning the setting on would fail.
+    this.dropSourceFtsTriggers();
+    if (this.hasSourceFtsTable() && this.sourceFtsBuilt()) {
+      this.db.exec(`
+        CREATE TRIGGER symbols_src_ai AFTER INSERT ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(rowid, source) VALUES (new.id, new.source);
+        END;
+        CREATE TRIGGER symbols_src_ad AFTER DELETE ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}, rowid, source) VALUES ('delete', old.id, old.source);
+        END;
+        CREATE TRIGGER symbols_src_au AFTER UPDATE ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}, rowid, source) VALUES ('delete', old.id, old.source);
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(rowid, source) VALUES (new.id, new.source);
+        END;
+      `);
+    }
 
     this.db.exec(`
       CREATE TRIGGER symbols_ai AFTER INSERT ON symbols BEGIN
@@ -1549,7 +1670,7 @@ export class XppSymbolIndex {
       this.stmtCache.set('addSymbol', stmt);
     }
 
-    stmt.run(
+    const info = stmt.run(
       symbol.name,
       symbol.type,
       symbol.parentName || null,
@@ -1576,6 +1697,41 @@ export class XppSymbolIndex {
       symbol.relatedMethods || null,
       symbol.apiPatterns || null
     );
+
+    if (symbol.type === 'method' && symbol.parentName) {
+      this.recordEventHandlers(symbol, Number(info.lastInsertRowid));
+    }
+  }
+
+  /**
+   * Store the event handler attributes of one method in event_handlers. Rows of an
+   * earlier version of the same method go first: INSERT OR REPLACE on symbols removes
+   * the old method row without firing the delete trigger.
+   */
+  private recordEventHandlers(symbol: XppSymbol, symbolId: number): void {
+    const source = symbol.source || symbol.sourceSnippet;
+    let clear = this.stmtCache.get('clearEventHandlers');
+    if (!clear) {
+      clear = this.db.prepare('DELETE FROM event_handlers WHERE handler_class = ? AND handler_method = ? AND model = ?');
+      this.stmtCache.set('clearEventHandlers', clear);
+    }
+    // Also for a method without an attribute: it may have just lost the one it had.
+    clear.run(symbol.parentName!, symbol.name, symbol.model);
+    if (!mayHaveEventHandlerAttribute(source)) return;
+    const attrs = parseEventHandlerAttributes(source);
+    if (attrs.length === 0) return;
+    let insert = this.stmtCache.get('addEventHandler');
+    if (!insert) {
+      insert = this.db.prepare(`
+        INSERT INTO event_handlers (symbol_id, handler_class, handler_method, model, kind, target_kind, target, member, event, attribute)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      this.stmtCache.set('addEventHandler', insert);
+    }
+    for (const a of attrs) {
+      insert.run(symbolId, symbol.parentName!, symbol.name, symbol.model, a.kind, a.targetKind, a.target,
+        a.member ?? null, a.event ?? null, a.raw);
+    }
   }
 
   /**
@@ -2431,6 +2587,7 @@ export class XppSymbolIndex {
       this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
       this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
       this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
+      this.dropSourceFtsTriggers();
     }
 
     // Prepare progress statement (executes inside each model's transaction)
@@ -2512,6 +2669,7 @@ export class XppSymbolIndex {
       this.db.exec("INSERT INTO symbols_fts(symbols_fts) VALUES('rebuild');");
       const ftsDuration = ((Date.now() - ftsStartTime) / 1000).toFixed(1);
       this.createFTSTriggers();
+      this.rebuildSourceFts();
       log.ok(`Indexed ${models.length} model(s) in ${duration}s (FTS rebuilt in ${ftsDuration}s)`);
     }
 
@@ -2581,11 +2739,13 @@ export class XppSymbolIndex {
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
+    this.dropSourceFtsTriggers();
     const start = Date.now();
     this.db.exec("INSERT INTO symbols_fts(symbols_fts) VALUES('rebuild');");
     const duration = ((Date.now() - start) / 1000).toFixed(1);
     this.createFTSTriggers();
     log.ok(`Symbols FTS index rebuilt in ${duration}s`);
+    this.rebuildSourceFts();
   }
 
   private async getModelDirectories(metadataPath: string): Promise<string[]> {
@@ -2679,6 +2839,37 @@ export class XppSymbolIndex {
         model,
         description: formData.caption || formData.label,
       });
+
+      // Form code: the form's own methods (parent = the form), then those of its data
+      // sources, data source fields and controls (parent = Form.Member, Form.DataSource.Field).
+      // Type 'form-method', not 'method': a form often shares its name with a table
+      // (CustTable), and the table's methods are looked up by parent_name. The member goes
+      // into parent_name, not name, so an object search for the form's name is not flooded
+      // with its methods. Indexed with their source, so where-used searches them.
+      this.db.prepare(
+        // A range ('.' up to '/', the next character) and +model keep both halves on
+        // idx_type_parent; the build runs this once per form.
+        `DELETE FROM symbols WHERE type = 'form-method' AND +model = ?
+            AND (parent_name = ? OR (parent_name >= ? AND parent_name < ?))`,
+      ).run(model, formName, `${formName}.`, `${formName}/`);
+      const formMethods = [
+        ...(Array.isArray(formData.methods) ? formData.methods : []),
+        ...(Array.isArray(formData.memberMethods) ? formData.memberMethods : []),
+      ];
+      for (const method of formMethods) {
+        if (!method?.name) continue;
+        this.addSymbol({
+          name: method.methodName ?? method.name,
+          type: 'form-method',
+          parentName: method.member ? `${formName}.${method.member}` : formName,
+          signature: renderMethodSignature(method.methodName ? { ...method, name: method.methodName } : method),
+          filePath,
+          model,
+          tags: method.kind,
+          sourceSnippet: method.sourceSnippet,
+          source: method.source,
+        });
+      }
 
       // Index mined pattern nodes (Design + sub-patterned containers) and
       // record pattern distribution stats for the advisor/cross-check.
@@ -3672,6 +3863,7 @@ export class XppSymbolIndex {
     this.db.exec('DELETE FROM map_mappings');
     this.db.exec('DELETE FROM security_policies');
     this.db.exec('DELETE FROM macro_defines');
+    this.db.exec('DELETE FROM event_handlers');
     this.db.exec('DELETE FROM property_stats');
     this.vacuum();
   }
@@ -3715,6 +3907,7 @@ export class XppSymbolIndex {
       this.db.prepare(`DELETE FROM map_mappings WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM security_policies WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM macro_defines WHERE model IN (${placeholders})`).run(...modelNames);
+      this.db.prepare(`DELETE FROM event_handlers WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM property_stats WHERE model IN (${placeholders})`).run(...modelNames);
     });
     deleteAll();

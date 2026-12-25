@@ -21,6 +21,7 @@
  * the truthiness check.
  */
 
+import { applyModelScope, modelScopeNote } from '../utils/modelScope.js';
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
@@ -33,6 +34,7 @@ import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
 import { rankCustomFirst, isExactNameMatch } from '../utils/exactMatchRanking.js';
+import { compactNameList, customFirst } from '../utils/customFirstList.js';
 import { COMPACT_METHODS_HINT, fullBodyHint } from '../utils/methodBodyHint.js';
 import { subscriberAccessLevelValue } from '../utils/subscriberAccessLevel.js';
 import { extensibleText, sharedEnumNumbersNote } from '../utils/axEnumProperties.js';
@@ -1173,10 +1175,12 @@ export async function tryBridgeSearch(
         custom: customKeys.has(key(r.name, r.type)),
       })),
     ];
-    if (merged.length === 0) return null;
+    // MODEL_SCOPE: hits in custom models outside the scope are counted, not listed.
+    const scoped = applyModelScope(merged, r => r.model);
+    if (scoped.kept.length === 0 && scoped.hidden === 0) return null;
 
     // Exact name matches first — the bridge itself returns provider order (#15).
-    const ranked = rankCustomFirst(query, merged, r => r.name, r => !!r.custom)
+    const ranked = rankCustomFirst(query, scoped.kept, r => r.name, r => !!r.custom)
       .slice(0, Math.max(maxResults, spliced.length + splicedCustom));
 
     let out = `# Search: "${query}"${objectType ? ` (type: ${objectType})` : ''}\n\n`;
@@ -1207,6 +1211,7 @@ export async function tryBridgeSearch(
         `SQLite symbol index and prioritized (bridge window maxResults=${maxResults} had truncated them)._\n`;
     }
 
+    out += modelScopeNote(scoped);
     return { content: [{ type: 'text', text: out }] };
   } catch (e) {
     recordBridgeFailure(`searchObjects(${query})`, e);
@@ -1382,19 +1387,21 @@ function formatView(v: BridgeViewInfo): string {
 export async function tryBridgeDataEntity(
   bridge: BridgeClient | undefined,
   entityName: string,
+  fieldsOffset = 0,
+  fieldFilter?: string,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
     const e = await bridge.readDataEntity(entityName);
     if (!e) return null;
-    return { content: [{ type: 'text', text: formatDataEntity(e) }] };
+    return { content: [{ type: 'text', text: formatDataEntity(e, fieldsOffset, fieldFilter) }] };
   } catch (err) {
     recordBridgeFailure(`readDataEntity(${entityName})`, err);
     return null;
   }
 }
 
-function formatDataEntity(e: BridgeDataEntityInfo): string {
+function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter?: string): string {
   let out = `DataEntity: ${e.name}\n`;
   if (e.model) out += `Model: ${e.model}\n`;
   if (e.label) out += `Label: ${e.label}\n`;
@@ -1412,21 +1419,22 @@ function formatDataEntity(e: BridgeDataEntityInfo): string {
     out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => ds.table || ds.name).join(', ')}\n`;
   }
 
+  // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
+  // The list used to stop at 8 names and the mappings at 20, with no way to the rest.
+  const mappingOf = new Map((e.fieldMappings ?? []).map(fm => [fm.fieldName, fm]));
   if (e.fields && e.fields.length > 0) {
-    out += `\nFields (${e.fields.length}): `;
-    const fieldNames = e.fields.slice(0, 8).map(f => f.name);
-    out += fieldNames.join(', ');
-    if (e.fields.length > 8) out += ` ... (+${e.fields.length - 8} more)`;
-    out += '\n';
-  }
-
-  // Field mappings
-  if (e.fieldMappings && e.fieldMappings.length > 0) {
-    out += `\nField Mappings (${e.fieldMappings.length}):\n`;
-    for (const fm of e.fieldMappings.slice(0, 20)) {
-      out += `  ${fm.fieldName} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n`;
+    const page = pageFields(e.fields, fieldsOffset, fieldFilter);
+    out += `\n${fieldsHeading(page)}:\n`;
+    for (const f of page.visible) {
+      const fm = mappingOf.get(f.name);
+      out += fm ? `  ${f.name} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n` : `  ${f.name}\n`;
     }
-    if (e.fieldMappings.length > 20) out += `  ... (+${e.fieldMappings.length - 20} more)\n`;
+    out += fieldsFooter(page);
+  } else if (e.fieldMappings && e.fieldMappings.length > 0) {
+    const page = pageFields(e.fieldMappings.map(fm => ({ ...fm, name: fm.fieldName })), fieldsOffset, fieldFilter);
+    out += `\nField Mappings — ${fieldsHeading(page)}:\n`;
+    for (const fm of page.visible) out += `  ${fm.fieldName} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n`;
+    out += fieldsFooter(page);
   }
 
   // Computed columns
@@ -1666,7 +1674,7 @@ const BRIDGE_MODIFY_OPS = new Set([
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
   // No C# op writes <Parts> of a form or form extension: served by a direct-XML writer.
-  'add-part',
+  'add-part', 'remove-part',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has
@@ -3287,10 +3295,16 @@ export async function tryBridgeCocExtensions(
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return null;
   try {
-    const result = await bridge.findExtensionClasses(baseClassName);
-    if (!result) return null;
+    const found = await bridge.findExtensionClasses(baseClassName);
+    if (!found) return null;
+    // MODEL_SCOPE: classes in custom modules outside the scope are counted, not listed.
+    const scoped = applyModelScope(found.extensions, e => e.module);
+    const result = scoped.hidden > 0
+      ? { ...found, extensions: scoped.kept, count: scoped.kept.length }
+      : found;
     const binary = binaryIsvClasses?.(result.extensions.map(e => e.className)) ?? new Set<string>();
-    return { content: [{ type: 'text', text: formatCocExtensions(result, methodName, xrefSourceLabel(bridge), binary) }] };
+    const text = formatCocExtensions(result, methodName, xrefSourceLabel(bridge), binary) + modelScopeNote(scoped);
+    return { content: [{ type: 'text', text }] };
   } catch (e) {
     recordBridgeFailure(`findExtensionClasses(${baseClassName})`, e);
     return null;
@@ -3333,10 +3347,14 @@ function formatCocExtensionList(
   for (const ext of r.extensions) {
     if (!byClassName.has(ext.className)) byClassName.set(ext.className, ext);
   }
+  // Custom models first (in the compact list, and within each element's group below):
+  // the reply is capped (extension_info, 6,000 chars), and the custom extensions are
+  // usually what the question is about. The groups keep the bridge's element order.
   const unique = [...byClassName.values()];
 
   if (!methodNameFilter) {
-    out += `Found ${unique.length} extension class(es):\n\n`;
+    out += `Found ${unique.length} extension class(es):\n`;
+    out += compactNameList(unique, e => e.className, e => e.module);
     return out + formatCocGroups(unique, binaryIsv);
   }
 
@@ -3388,7 +3406,8 @@ function formatCocGroups(extensions: CocExtensionEntry[], binaryIsv: ReadonlySet
     groups.set(key, bucket);
   }
 
-  for (const [element, exts] of groups) {
+  for (const [element, group] of groups) {
+    const exts = customFirst(group, e => e.className, e => e.module);
     // Elements sort with the requested object first and its nested members after (the bridge
     // orders by path); the heading names the element so the reader never has to infer it.
     if (element) out += `### ${describeXrefElement(element)} — ${exts.length}\n\n`;
@@ -3451,9 +3470,33 @@ export async function tryBridgeEventHandlers(
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return null;
   try {
-    const result = await bridge.findEventSubscribers(targetName, eventName, handlerType);
-    if (!result) return null;
-    return { content: [{ type: 'text', text: formatEventHandlers(result, xrefSourceLabel(bridge)) }] };
+    const found = await bridge.findEventSubscribers(targetName, eventName, handlerType);
+    if (!found) return null;
+    // MODEL_SCOPE: handlers in custom modules outside the scope are counted, not listed.
+    const scoped = applyModelScope(found.handlers, h => h.module);
+    const result = scoped.hidden > 0 ? { ...found, handlers: scoped.kept, count: scoped.kept.length } : found;
+    const text = formatEventHandlers(result, xrefSourceLabel(bridge)) + modelScopeNote(scoped);
+    return { content: [{ type: 'text', text }] };
+  } catch (e) {
+    recordBridgeFailure(`findEventSubscribers(${targetName})`, e);
+    return null;
+  }
+}
+
+/**
+ * The raw cross-reference candidates for event handlers on `targetName`, or null when
+ * no cross-reference source answers. The xref query matches any reference from a
+ * handler-looking class, so these are candidates: findEventHandlers confirms them by
+ * attribute against the symbol index (see eventHandlerRows.ts).
+ */
+export async function bridgeEventSubscriberCandidates(
+  bridge: XrefSource | undefined,
+  targetName: string,
+): Promise<{ result: BridgeEventSubscriberResult; source: string } | null> {
+  if (!bridge?.isReady || !bridge.xrefAvailable) return null;
+  try {
+    const result = await bridge.findEventSubscribers(targetName);
+    return result ? { result, source: xrefSourceLabel(bridge) } : null;
   } catch (e) {
     recordBridgeFailure(`findEventSubscribers(${targetName})`, e);
     return null;

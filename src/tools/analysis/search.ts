@@ -4,6 +4,7 @@
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { applyModelScope, modelScopeNote, type ScopedList } from '../../utils/modelScope.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { validateWorkspacePath } from '../../workspace/workspaceUtils.js';
@@ -586,6 +587,8 @@ interface IndexAnswer {
    * could not look".
    */
   indexFailed: boolean;
+  /** Rows MODEL_SCOPE left out (custom models outside the scope). */
+  scopeHidden?: ScopedList<unknown>;
 }
 
 /**
@@ -597,6 +600,30 @@ interface IndexAnswer {
 interface SearchProbes {
   exact: ReturnType<typeof probeExactMatches>;
   custom: ReturnType<typeof probeCustomMatches>;
+}
+
+/**
+ * Without a `type`, objects come before fields and methods: a search for a name is
+ * usually a search for the object, and a table's or class's members share its name
+ * tokens, so they used to fill the window ahead of objects that matched less often.
+ * Exact name matches stay on top (objects, then members), and the custom-first order
+ * inside each band is kept (the sort is stable).
+ */
+export function objectsBeforeMembers<
+  T extends { name?: unknown; type?: unknown; parentName?: unknown; parent_name?: unknown },
+>(
+  query: string,
+  rows: T[],
+  untyped: boolean,
+): T[] {
+  if (!untyped) return rows;
+  // An extension is an object too: its parent is the object it extends (see ownerPrefix).
+  const isMember = (r: T) => !!(r.parentName ?? r.parent_name) && !String(r.type ?? '').endsWith('-extension');
+  const band = (r: T) => (isExactNameMatch(query, String(r.name)) ? 0 : 2) + (isMember(r) ? 1 : 0);
+  return rows
+    .map((r, i) => ({ r, i, b: band(r) }))
+    .sort((a, b) => (a.b - b.b) || (a.i - b.i))
+    .map(x => x.r);
 }
 
 async function collectIndexAnswer(
@@ -634,7 +661,13 @@ async function collectIndexAnswer(
     const isCustomHit = (r: any) =>
       (r.model ? isCustomModel(String(r.model)) : false) ||
       customKeys.has(`${String(r.name).toLowerCase()} ${r.type}`);
-    const ranked: any[] = rankCustomFirst(args.query, combined, r => String(r.name), isCustomHit);
+    // MODEL_SCOPE: rows in custom models outside the scope are counted, not listed.
+    const scoped = applyModelScope(combined, r => (r.model ? String(r.model) : undefined));
+    const ranked: any[] = objectsBeforeMembers(
+      args.query,
+      rankCustomFirst(args.query, scoped.kept, r => String(r.name), isCustomHit),
+      args.type === 'all',
+    );
     // Below the live rows, keeping the ranking within each band: a cache row must
     // never outrank an object that is actually here, least of all as the exact match
     // the renderer calls out at the top.
@@ -642,7 +675,7 @@ async function collectIndexAnswer(
       ...ranked.filter(r => !r.staleIndexRow),
       ...ranked.filter(r => r.staleIndexRow),
     ];
-    return { results, staleCount: results.filter(r => r.staleIndexRow).length, indexFailed: false };
+    return { results, staleCount: results.filter(r => r.staleIndexRow).length, indexFailed: false, scopeHidden: scoped };
   } catch (e) {
     // An index read that throws is treated as "no rows" for ROUTING — the untyped
     // route decides on the row count, and going to the bridge is exactly the right
@@ -713,7 +746,10 @@ function renderIndexAnswer(
           });
         }
       }
-      
+
+      // Matches that MODEL_SCOPE left out: without this line they would read as "none exist".
+      if (answer.scopeHidden) output += modelScopeNote(answer.scopeHidden);
+
       return {
         content: [
           {
@@ -764,6 +800,7 @@ function renderIndexAnswer(
     });
 
     if (staleCount > 0) output += `\n${renderStaleSearchRowsNote(staleCount)}`;
+    if (answer.scopeHidden) output += modelScopeNote(answer.scopeHidden);
 
     return {
       content: [

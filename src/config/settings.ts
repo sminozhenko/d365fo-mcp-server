@@ -216,6 +216,21 @@ export const SETTINGS: Setting[] = [
     placeholder: 'ContosoRobotics,ContosoBank',
   },
   {
+    path: 'environment.modelScope',
+    env: 'MODEL_SCOPE',
+    section: 'environment',
+    tier: 'advanced',
+    type: 'list',
+    label: 'Model scope for analysis answers',
+    description:
+      'The custom models (or packages) one project uses, comma-separated. When set, search, find_references and ' +
+      'extension_info leave out results from custom models outside this list and say how many they left out. ' +
+      'find_references does so only when it reads the symbol index: with a cross-reference database it lists every model. ' +
+      'Microsoft and other standard models are never filtered. For a server that reads several custom ' +
+      'repositories: set it per project, in that project\'s MCP server env. Empty = every model counts.',
+    placeholder: 'ContosoExt,ContosoCore',
+  },
+  {
     path: 'environment.xppConfigName',
     env: 'XPP_CONFIG_NAME',
     section: 'environment',
@@ -839,6 +854,22 @@ export const SETTINGS: Setting[] = [
       'turning it off saves about 2 GB of extracted JSON and 0.4 GB of database per full standard + custom index. ' +
       'Takes effect at the next index build; a full rebuild (extractMode "all") removes copies already stored.',
     default: true,
+  },
+  {
+    path: 'index.methodSourceFts',
+    env: 'METHOD_SOURCE_FTS',
+    section: 'index',
+    tier: 'advanced',
+    type: 'boolean',
+    label: 'Full-text index of whole method bodies',
+    description:
+      'Adds a second full-text index over the complete source of every indexed method, so find_references ' +
+      'without a cross-reference database finds a call or field use anywhere in a method, not only in its ' +
+      'first ten lines. Kept in its own table (symbols_source_fts) so name searches keep their speed. ' +
+      'Grows the database by about 0.25 bytes per byte of method source: roughly 0.15 GB for a full ' +
+      'standard + custom index (measured on 640 MB of shipped method source). Takes effect at the next full ' +
+      'index build, which fills the table (or drops it when turned off).',
+    default: false,
   },
   {
     path: 'index.bpCatalogPath',
