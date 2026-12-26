@@ -1,6 +1,7 @@
 /**
- * Enums the platform defines in its DLLs (SelectionField, FormViewOption, …) have no AxEnum file.
- * validate_code reported them as errors; the index now takes them from the DLLs.
+ * Enums the platform defines itself (SelectionField, FormViewOption, …) have no AxEnum file in any
+ * package, so validate_code reported them as errors. Their files are embedded in a platform DLL, and
+ * the index takes them from there.
  */
 
 import * as fs from 'node:fs';
@@ -9,8 +10,6 @@ import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ENUM_DLL_NEW, ENUM_DLL_OLD } from '../fixtures/enumLibrary';
-import { readPublicEnums } from '../../src/metadata/dotnetEnumReader';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import {
   extractSystemEnums,
@@ -19,6 +18,7 @@ import {
   refreshSystemEnums,
 } from '../../src/metadata/systemEnums';
 import { resolveXppReferences } from '../../src/tools/write/resolveReferences';
+import { validateCodeTool } from '../../src/tools/analysis/validateCode';
 import { getEnumInfoTool } from '../../src/tools/readers/enumInfo';
 import { scheduleStartupReindex } from '../../src/tools/sdlc/modelReindex';
 
@@ -40,18 +40,29 @@ vi.mock('../../src/utils/configManager', async orig => ({
 let root: string;
 let index: XppSymbolIndex;
 
-/** The platform's bin folder. The second DLL holds nothing new. */
-function install(dll: Buffer): void {
-  const bin = path.join(roots.packages, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, 'Microsoft.Dynamics.AX.Xpp.Support.dll'), dll);
-  fs.writeFileSync(path.join(bin, 'Microsoft.Dynamics.AX.Data.Core.dll'), ENUM_DLL_OLD);
-}
+const axEnum = (name: string, ...values: string[]) =>
+  `<?xml version="1.0" encoding="utf-8"?>\r\n<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\r\n\t<Name>${name}</Name>\r\n` +
+  `\t<EnumValues>\r\n${values.map((v, i) => `\t\t<AxEnumValue>\r\n\t\t\t<Name>${v}</Name>\r\n\t\t\t<Value>${i}</Value>\r\n\t\t</AxEnumValue>`).join('\r\n')}` +
+  '\r\n\t</EnumValues>\r\n</AxEnum>';
 
-/** The same file content with another date, as a platform update leaves it. */
-function touch(): void {
-  const at = new Date(Date.now() + 60_000);
-  fs.utimesSync(path.join(roots.packages, 'bin', 'Microsoft.Dynamics.AX.Xpp.Support.dll'), at, at);
+/** A DLL as the platform ships it: AxEnum files as plain text between other resources and binary data. */
+const library = (...files: string[]) =>
+  Buffer.concat([
+    Buffer.from([0x4d, 0x5a, 0x90, 0, 0xff, 0xfe]),
+    Buffer.from('<AxClass><Name>ContosoOther</Name></AxClass>'),
+    ...files.flatMap(x => [Buffer.from([0, 0x80, 0xc3, 0x28, 1]), Buffer.from(x)]),
+    Buffer.from([0, 0xff]),
+  ]);
+
+const SELECTION = axEnum('ContosoSelection', 'Sum', 'Max');
+const BOOLEAN = axEnum('boolean', 'false', 'true');
+const OLD = library(axEnum('ContosoViewOption', 'Auto', 'Details'), BOOLEAN, SELECTION);
+const NEW = library(axEnum('ContosoViewOption', 'Auto', 'Details', 'Beta'), BOOLEAN, SELECTION);
+
+const dllPath = () => path.join(roots.packages, 'bin', 'Microsoft.Dynamics.AX.Metadata.dll');
+function install(dll: Buffer): void {
+  fs.mkdirSync(path.dirname(dllPath()), { recursive: true });
+  fs.writeFileSync(dllPath(), dll);
 }
 
 const stored = () => index.db.prepare('SELECT name, value_names FROM system_enums ORDER BY name').all();
@@ -71,93 +82,85 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('reading enums from a .NET assembly', () => {
-  it('finds the public enums and their values, and nothing else', () => {
-    const found = readPublicEnums(ENUM_DLL_OLD).map(e => `${e.namespace}.${e.name}: ${e.values.join(',')}`);
-    expect(found.sort()).toEqual([
-      'Contoso.Other.ContosoElsewhere: One',
-      'Dynamics.AX.Application.ContosoViewOption: Auto,Details,Grid',
-      'Dynamics.AX.Application.boolean: __false,__true',
-      'Microsoft.Dynamics.Ax.Xpp.ContosoSelection: Sum,Max',
-      'Microsoft.Dynamics.Ax.Xpp.ContosoViewOption: Auto,Extra',
-    ]);
-  });
-
-  it('refuses bytes that are no assembly', () => {
-    expect(() => readPublicEnums(Buffer.alloc(512))).toThrow();
-    expect(() => readPublicEnums(ENUM_DLL_OLD.subarray(0, 700))).toThrow();
-  });
-});
-
 describe('system enums in the index', () => {
-  it('keeps the enums X++ sees without a using, with the values of both namespaces', () => {
-    install(ENUM_DLL_OLD);
-    expect(refreshSystemEnums(index.db, [roots.packages])).toBe(2);
+  it('takes the AxEnum files out of the DLL, without the primitive type', () => {
+    install(OLD);
+    expect(refreshSystemEnums(index.db, [path.join(root, 'none'), roots.packages])).toBe(2);
     expect(findSystemEnum(index.db, 'contosoviewoption')).toEqual({
       installed: true,
       name: 'ContosoViewOption',
-      values: ['Auto', 'Details', 'Grid', 'Extra'],
+      values: ['Auto', 'Details'],
     });
     expect(findSystemEnum(index.db, 'boolean')).toBeNull();
-    expect(findSystemEnum(index.db, 'ContosoElsewhere')).toBeNull();
+    expect(findSystemEnum(index.db, 'ContosoOther')).toBeNull();
   });
 
-  it('reads the DLLs once, and again after a platform update', () => {
-    install(ENUM_DLL_OLD);
+  it('reads the DLL once, and again after a platform update', () => {
+    install(OLD);
     refreshSystemEnums(index.db, [roots.packages]);
     expect(refreshSystemEnums(index.db, [roots.packages])).toBeNull();
-    install(ENUM_DLL_NEW);
-    touch();
+    install(NEW);
     expect(refreshSystemEnums(index.db, [roots.packages])).toBe(2);
     expect(findSystemEnum(index.db, 'ContosoViewOption')?.values).toContain('Beta');
   });
 
   it('stores the same through a full build as through a refresh', () => {
-    install(ENUM_DLL_NEW);
+    install(NEW);
     const metadata = path.join(root, 'extracted');
     expect(extractSystemEnums([path.join(root, 'none'), roots.packages], metadata)).toBe(2);
     expect(loadExtractedSystemEnums(index.db, metadata)).toBe(2);
     const built = stored();
-    expect(refreshSystemEnums(index.db, [roots.packages])).toBeNull(); // the build recorded these DLLs
+    expect(refreshSystemEnums(index.db, [roots.packages])).toBeNull(); // the build recorded this DLL
     index.db.exec('DELETE FROM system_enums; DELETE FROM _index_meta');
     refreshSystemEnums(index.db, [roots.packages]);
     expect(stored()).toEqual(built);
   });
 
   it('goes through the real extract and build scripts', async () => {
-    install(ENUM_DLL_OLD);
+    install(OLD);
     const model = path.join(roots.packages, 'ApplicationPlatform', 'ApplicationPlatform', 'AxEnum');
     fs.mkdirSync(model, { recursive: true });
     fs.writeFileSync(path.join(model, 'ContosoStatus.xml'), '<AxEnum><Name>ContosoStatus</Name></AxEnum>');
     const db = path.join(root, 's.db');
-    const run = (script: string) =>
+    const run = (script: string, mode = 'standard') =>
       promisify(execFile)(process.execPath, ['--import', 'tsx/esm', path.join('scripts', script)], {
         env: {
           ...process.env,
           D365FO_PACKAGE_PATH: roots.packages,
           METADATA_PATH: path.join(root, 'extracted'),
-          EXTRACT_MODE: 'standard',
+          EXTRACT_MODE: mode,
           DB_PATH: db,
           LABELS_DB_PATH: path.join(root, 'l.db'),
           INCLUDE_LABELS: 'false',
           DEV_ENVIRONMENT_TYPE: 'traditional',
-          CUSTOM_MODELS: '',
+          CUSTOM_MODELS: mode === 'custom' ? 'ContosoExt' : '',
         },
       });
+    const extracted = path.join(root, 'extracted', 'ApplicationPlatform', 'system-enums.json');
     await run('extract-metadata.ts');
-    await run('extract-metadata.ts'); // the orphan sweep of a second run must not remove the file
+    // A second run sweeps orphans, and here it cannot read the enums again: the file stays.
+    install(Buffer.from('not a library'));
+    const second = await run('extract-metadata.ts');
+    expect(second.stdout).not.toContain('Pruned');
+    expect(fs.existsSync(extracted)).toBe(true);
     await run('build-database.ts');
-    const built = new XppSymbolIndex(db, path.join(root, 'l.db'));
-    try {
-      expect(findSystemEnum(built.db, 'ContosoSelection')?.values).toEqual(['Sum', 'Max']);
-      expect(refreshSystemEnums(built.db, [roots.packages])).toBeNull();
-    } finally {
-      built.close();
-    }
+    const read = () => {
+      const built = new XppSymbolIndex(db, path.join(root, 'l.db'));
+      try {
+        return findSystemEnum(built.db, 'ContosoSelection')?.values;
+      } finally {
+        built.close();
+      }
+    };
+    expect(read()).toEqual(['Sum', 'Max']);
+    // A custom build leaves them alone, also when the extracted file says something else.
+    fs.writeFileSync(extracted, JSON.stringify({ source: 'older', enums: [] }));
+    await run('build-database.ts', 'custom');
+    expect(read()).toEqual(['Sum', 'Max']);
   }, 60_000);
 
-  it('keeps what is stored when the DLLs are missing or unreadable', () => {
-    install(ENUM_DLL_OLD);
+  it('keeps what is stored when the DLL is missing or has no enums', () => {
+    install(OLD);
     refreshSystemEnums(index.db, [roots.packages]);
     const before = stored();
     expect(refreshSystemEnums(index.db, [path.join(root, 'none')])).toBeNull();
@@ -167,17 +170,17 @@ describe('system enums in the index', () => {
   });
 
   it('is filled by the start-up pass, which an older index needs', async () => {
-    install(ENUM_DLL_OLD);
+    install(OLD);
     const lines: string[] = [];
     scheduleStartupReindex({ symbolIndex: index } as any, line => lines.push(line), 0);
-    await vi.waitFor(() => expect(lines).toContain('Read 2 system enums from the platform DLLs'));
+    await vi.waitFor(() => expect(lines).toContain('Read 2 system enums from the platform DLL'));
     expect(stored()).toHaveLength(2);
   });
 });
 
 describe('validate_code on system enums', () => {
   beforeEach(() => {
-    install(ENUM_DLL_OLD);
+    install(OLD);
     refreshSystemEnums(index.db, [roots.packages]);
   });
 
@@ -212,6 +215,27 @@ describe('validate_code on system enums', () => {
     expect(check('ContosoNoSuchEnum::Value;')[0].kind).toBe('unknown-type');
   });
 
+  it('accepts a table field of the enum in XML', async () => {
+    const xml = (type: string) =>
+      `<AxTable><Name>ContosoRentEquipmentTable</Name><Fields><AxTableField><Name>Kind</Name><EnumType>${type}</EnumType></AxTableField></Fields></AxTable>`;
+    const validate = async (type: string) => {
+      const request = {
+        method: 'tools/call',
+        params: { name: 'validate_code', arguments: { mode: 'references', codeType: 'xml-table', code: xml(type) } },
+      };
+      const r: any = await validateCodeTool(request as any, { symbolIndex: index } as any);
+      return r.content[0].text as string;
+    };
+    expect(await validate('ContosoSelection')).not.toContain('is not in the symbol index');
+    expect(await validate('ContosoNoSuchEnum')).toContain('is not in the symbol index');
+  });
+
+  it('leaves an enum that the AOT has too to the index', () => {
+    symbol('ContosoSelection', 'enum');
+    symbol('Average', 'enum-value', 'ContosoSelection');
+    expect(check('ContosoSelection::Average;')).toEqual([]);
+  });
+
   it('accepts enumNum and enumStr of a system enum', () => {
     expect(check('enumNum(ContosoSelection); enumStr(ContosoSelection);')).toEqual([]);
   });
@@ -234,8 +258,8 @@ describe('without the enums of the installed platform', () => {
     expect(findSystemEnum(index.db, 'SelectionField')).toMatchObject({ name: 'SelectionField', installed: false });
   });
 
-  it('stops using that list once the index has the enums, but keeps the names no DLL has', () => {
-    install(ENUM_DLL_OLD);
+  it('stops using that list once the index has the enums, but keeps the names the platform does not list', () => {
+    install(OLD);
     refreshSystemEnums(index.db, [roots.packages]);
     expect(findSystemEnum(index.db, 'SelectionField')).toBeNull();
     expect(findSystemEnum(index.db, 'IsolationLevel')).toMatchObject({ installed: false });
@@ -254,7 +278,7 @@ describe('get_object_info on a system enum', () => {
   };
 
   it('gives the values of the installed platform', async () => {
-    install(ENUM_DLL_OLD);
+    install(OLD);
     refreshSystemEnums(index.db, [roots.packages]);
     const r = await read('ContosoSelection');
     expect(r.isError).toBe(false);
@@ -262,7 +286,7 @@ describe('get_object_info on a system enum', () => {
     expect(r.text).toContain('installed platform version');
   });
 
-  it('gives the built-in values before the DLLs were read, and says so', async () => {
+  it('gives the built-in values before the DLL was read, and says so', async () => {
     const r = await read('FormViewOption');
     expect(r.text).toContain('FormViewOption::Details');
     expect(r.text).toContain('Built-in list');

@@ -1,22 +1,23 @@
 /**
- * System enums: enums X++ uses without an AxEnum file, such as SelectionField or FormViewOption.
+ * System enums: enums X++ uses without an AxEnum file in any package, such as SelectionField or
+ * FormViewOption.
  *
- * The platform defines them in two of its DLLs, so the index takes them from there, for the platform
- * version it was built for. They get into the index in the same two ways as an object:
+ * Their AxEnum files are embedded in one of the platform's DLLs, so the index takes them from there,
+ * for the installed platform version. They get into the index in the same two ways as an object:
  *
  *   full build:  extract-metadata writes them to a JSON file, build-database loads that file
- *   incremental: the start-up pass compares the DLLs with the ones last read, and reads them again
- *                when they changed (a platform update) or were never read (an older index)
+ *   incremental: the start-up pass compares the DLL with the one last read, and reads it again when
+ *                it changed (a platform update) or was never read (an older index)
  *
- * Both store through `storeSystemEnums`. A server without the DLLs (Azure) uses what the build stored,
- * and with nothing stored the built-in lists of knowledge/kernelEnums.ts.
+ * Both store through `storeSystemEnums`. A server without the DLL (Azure) uses what the build stored,
+ * and with nothing stored the built-in lists in knowledge/.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import type { XppSymbolIndex } from './symbolIndex.js';
-import { readPublicEnums } from './dotnetEnumReader.js';
-import { getFallbackSystemEnum, getKernelEnum } from '../knowledge/kernelEnums.js';
+import { getKernelEnum } from '../knowledge/kernelEnums.js';
+import { getFallbackSystemEnum } from '../knowledge/systemEnumFallback.js';
 
 type Db = XppSymbolIndex['db'];
 /** What a lookup needs, so that the readers' narrower database types fit too. */
@@ -24,10 +25,8 @@ interface ReadableDb {
   prepare(sql: string): { get(...params: unknown[]): unknown };
 }
 
-const DLLS = ['Microsoft.Dynamics.AX.Xpp.Support.dll', 'Microsoft.Dynamics.AX.Data.Core.dll'];
-/** X++ code sees the types of these namespaces without a `using`. */
-const XPP_NAMESPACES = new Set(['Dynamics.AX.Application', 'Microsoft.Dynamics.Ax.Xpp']);
-/** The X++ primitive type, which the platform implements as an enum. */
+const DLL = 'Microsoft.Dynamics.AX.Metadata.dll';
+/** The X++ primitive type, which the platform describes as an enum. */
 const NOT_ENUMS = new Set(['boolean']);
 /** Part of the fingerprint: raise it when this file reads or stores the enums differently. */
 const FORMAT = 1;
@@ -41,45 +40,43 @@ export interface SystemEnum {
 }
 
 export interface SystemEnumSet {
-  /** Identifies the DLLs the enums came from. */
+  /** Identifies the DLL the enums came from. */
   source: string;
   enums: SystemEnum[];
 }
 
-/** Size and date of the DLLs, or null when one is missing: half of the enums is not a usable answer. */
+/** Size and date of the DLL, or null when it is not there. */
 function sourceOf(packagesRoot: string): string | null {
   try {
-    const parts = DLLS.map(dll => {
-      const stat = fs.statSync(path.join(packagesRoot, 'bin', dll));
-      return `${dll}:${stat.size}:${stat.mtimeMs}`;
-    });
-    return [`v${FORMAT}`, ...parts].join('|');
+    const stat = fs.statSync(path.join(packagesRoot, 'bin', DLL));
+    return `v${FORMAT}|${DLL}:${stat.size}:${stat.mtimeMs}`;
   } catch {
     return null;
   }
 }
 
+/** The AxEnum files embedded in the DLL. They are stored as plain text, so no .NET is needed to find them. */
 function readEnums(packagesRoot: string): SystemEnum[] {
-  const byName = new Map<string, SystemEnum>();
-  for (const dll of DLLS) {
-    for (const e of readPublicEnums(fs.readFileSync(path.join(packagesRoot, 'bin', dll)))) {
-      const key = e.name.toLowerCase();
-      if (!XPP_NAMESPACES.has(e.namespace) || NOT_ENUMS.has(key)) continue;
-      // Ten names exist in both namespaces: accept the values of either.
-      const known = byName.get(key);
-      if (known) known.values = [...new Set([...known.values, ...e.values])];
-      else byName.set(key, { name: e.name, values: e.values });
-    }
+  const dll = fs.readFileSync(path.join(packagesRoot, 'bin', DLL));
+  const enums: SystemEnum[] = [];
+  for (let start = dll.indexOf('<AxEnum '); start >= 0; start = dll.indexOf('<AxEnum ', start + 1)) {
+    const end = dll.indexOf('</AxEnum>', start);
+    if (end < 0) break;
+    const xml = dll.toString('utf8', start, end);
+    const name = /<Name>([^<]+)<\/Name>/.exec(xml)?.[1];
+    if (!name || NOT_ENUMS.has(name.toLowerCase())) continue;
+    const values = [...xml.matchAll(/<AxEnumValue>[\s\S]*?<Name>([^<]+)<\/Name>/g)].map(m => m[1]);
+    enums.push({ name, values });
   }
-  if (byName.size === 0) throw new Error('no system enums in the platform DLLs');
-  return [...byName.values()];
+  if (enums.length === 0) throw new Error(`no AxEnum files in ${DLL}`);
+  return enums;
 }
 
-/** The enums from the first root that holds the DLLs, or null. Throws when they cannot be read. */
-export function readSystemEnums(packagesRoots: string[]): SystemEnumSet | null {
+/** The first root that holds the DLL, and the fingerprint of that DLL. */
+function findSource(packagesRoots: string[]): { root: string; source: string } | null {
   for (const root of packagesRoots) {
     const source = sourceOf(root);
-    if (source) return { source, enums: readEnums(root) };
+    if (source) return { root, source };
   }
   return null;
 }
@@ -94,25 +91,30 @@ export function storeSystemEnums(db: Db, set: SystemEnumSet): void {
   })();
 }
 
-/** Incremental: read the DLLs when they are not the ones last read. Returns the number of enums stored, or null. */
+/** Incremental: read the DLL when it is not the one last read. Returns the number of enums stored, or null. */
 export function refreshSystemEnums(db: Db, packagesRoots: string[]): number | null {
-  const root = packagesRoots.find(r => sourceOf(r) !== null);
-  if (!root) return null;
+  const found = findSource(packagesRoots);
+  if (!found) return null;
   const stored = db.prepare('SELECT value FROM _index_meta WHERE key = ?').get(SOURCE_META) as
     | { value: string }
     | undefined;
-  if (stored?.value === sourceOf(root)) return null;
-  const set = readSystemEnums([root]);
-  if (!set) return null;
-  storeSystemEnums(db, set);
-  return set.enums.length;
+  if (stored?.value === found.source) return null;
+  const enums = readEnums(found.root);
+  storeSystemEnums(db, { source: found.source, enums });
+  return enums.length;
+}
+
+/** Where a full build keeps the enums between its two halves. The orphan sweep must leave this file alone. */
+export function extractedSystemEnumsFile(metadataPath: string): string {
+  return path.join(metadataPath, ...EXTRACTED_FILE);
 }
 
 /** Full build, first half: write the enums next to the extracted metadata. Returns their number, or null. */
 export function extractSystemEnums(packagesRoots: string[], metadataPath: string): number | null {
-  const set = readSystemEnums(packagesRoots);
-  if (!set) return null;
-  const file = path.join(metadataPath, ...EXTRACTED_FILE);
+  const found = findSource(packagesRoots);
+  if (!found) return null;
+  const set: SystemEnumSet = { source: found.source, enums: readEnums(found.root) };
+  const file = extractedSystemEnumsFile(metadataPath);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(set, null, 2));
   return set.enums.length;
@@ -120,7 +122,7 @@ export function extractSystemEnums(packagesRoots: string[], metadataPath: string
 
 /** Full build, second half: load what `extractSystemEnums` wrote. Null when there is no such file. */
 export function loadExtractedSystemEnums(db: Db, metadataPath: string): number | null {
-  const file = path.join(metadataPath, ...EXTRACTED_FILE);
+  const file = extractedSystemEnumsFile(metadataPath);
   if (!fs.existsSync(file)) return null;
   const set = JSON.parse(fs.readFileSync(file, 'utf-8')) as SystemEnumSet;
   storeSystemEnums(db, set);
@@ -145,7 +147,7 @@ export function findSystemEnum(db: ReadableDb, name: string): FoundSystemEnum | 
     if (row) return { name: row.name, values: JSON.parse(row.value_names) as string[], installed: true };
     hasEnums = db.prepare('SELECT 1 FROM system_enums LIMIT 1').get() !== undefined;
   } catch {
-    // An index opened read-only by a newer server has no such table.
+    // No such table: an older index that this server could not upgrade.
   }
   const builtIn = (hasEnums ? undefined : getFallbackSystemEnum(name)) ?? getKernelEnum(name);
   return builtIn ? { name: builtIn.name, values: builtIn.values ?? [], installed: false } : null;

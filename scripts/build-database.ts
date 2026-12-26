@@ -245,7 +245,7 @@ async function buildDatabase() {
     log.warn(`Incremental ${EXTRACT_MODE} build resolved to 0 models in scope — nothing to index`);
   }
   
-  // A `custom` build keeps the stored ones: the start-up pass may have read newer DLLs than the last extract.
+  // A `custom` build keeps the stored ones: the start-up pass may have read a newer platform than the last extract.
   if (EXTRACT_MODE !== 'custom') {
     try {
       const systemEnums = loadExtractedSystemEnums(symbolIndex.db, INPUT_PATH);

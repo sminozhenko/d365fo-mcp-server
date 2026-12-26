@@ -48,8 +48,7 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
     //    in the first place. Answered up front instead of bottoming out.
     const systemEnumReply = () => {
       const found = findSystemEnum(context.symbolIndex.getReadDb(), args.enumName);
-      const text = found && describeKernelEnum(found.name, found, found.installed);
-      return text ? { content: [{ type: 'text' as const, text }] } : null;
+      return found && { content: [{ type: 'text' as const, text: describeKernelEnum(found) }] };
     };
     const kernel = isKernelEnum(args.enumName) ? systemEnumReply() : null;
     if (kernel) return kernel;

@@ -995,7 +995,7 @@ export class XppSymbolIndex {
       CREATE INDEX IF NOT EXISTS idx_indexed_files_model ON indexed_files(model);
     `);
 
-    // Enums the platform's DLLs define, with a JSON array of value names: see systemEnums.ts.
+    // Enums the platform itself defines, with a JSON array of value names: see systemEnums.ts.
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS system_enums (
         name TEXT PRIMARY KEY COLLATE NOCASE,

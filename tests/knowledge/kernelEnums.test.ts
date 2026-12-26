@@ -45,8 +45,8 @@ describe('kernel enum membership', () => {
 
 describe('describeKernelEnum', () => {
   it('answers authoritatively instead of sending the caller to index a file', () => {
-    const out = describeKernelEnum('NoYes')!;
-    expect(out).toContain('kernel enum');
+    const out = describeKernelEnum(getKernelEnum('NoYes')!);
+    expect(out).toContain('system enum');
     // The two things that stop the loop: nothing to index, and the reference is valid.
     expect(out).toContain('nothing to index');
     expect(out).toContain('<EnumType>NoYes</EnumType>');
@@ -57,21 +57,16 @@ describe('describeKernelEnum', () => {
   });
 
   it('renders observed values without claiming they are exhaustive', () => {
-    const out = describeKernelEnum('NoYes')!;
+    const out = describeKernelEnum(getKernelEnum('NoYes')!);
     expect(out).toContain('`NoYes::No`');
     expect(out).toContain('`NoYes::Yes`');
     expect(out).toContain('a value may be missing');
   });
 
   it('omits the values section where no usage was observed, rather than guessing', () => {
-    const out = describeKernelEnum('DateOrder')!;
-    expect(out).toContain('kernel enum');
+    const out = describeKernelEnum(getKernelEnum('DateOrder')!);
+    expect(out).toContain('system enum');
     expect(out).not.toContain('## Values');
     expect(getKernelEnum('DateOrder')!.values).toBeUndefined();
-  });
-
-  it('returns null for anything that is not a kernel enum', () => {
-    expect(describeKernelEnum('NoYesBlank')).toBeNull();
-    expect(describeKernelEnum('CustTable')).toBeNull();
   });
 });

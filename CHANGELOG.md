@@ -483,15 +483,11 @@ those are called out explicitly below.
 ### Fixed
 
 - **The server knows all enums that the platform itself defines, such as `SelectionField` or
-  `FormViewOption`.** They have no AxEnum file, and only 20 were known by name. For the others
-  `validate_code` reported correct code (`SelectionField::Sum`, `enumNum(FormViewOption)`) as an
-  error, `get_object_info` answered "not found", and a new field with such an enum got a new
-  enum of the same name. The index now takes these enums and their values from the platform's
-  DLLs in the `bin` folder of the packages path, so they match the installed version. A wrong
-  value is an error that lists the real ones, now also for the 20 (`NoYes::Maybe` used to pass).
-  An existing index is filled shortly after the server starts, and again after a platform update
-  (not with `REINDEX_CHANGED_ON_STARTUP=false`). A server without the packages folder (Azure)
-  gets them the next time the platform pipeline extracts the metadata and builds the index.
+  `FormViewOption`.** It knew only 20, so `validate_code` reported correct code as an error,
+  `get_object_info` answered "not found", and a new field could get a new enum of the same name.
+  They now come from the installed platform (`bin` in the packages path), shortly after the
+  server starts and again after a platform update. A wrong value such as `NoYes::Maybe` is now an
+  error. Azure gets them with the next platform pipeline run, if the packages zip contains `bin`.
   Until then a built-in list answers, and an unknown value is only a warning.
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended

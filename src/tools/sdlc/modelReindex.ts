@@ -281,13 +281,13 @@ export function workspaceCustomModels(configuredModel?: string | null): string[]
   }).slice(0, STARTUP_REINDEX_MAX_MODELS);
 }
 
-/** Read the system enums again when the platform's DLLs changed. A failure keeps the stored ones. */
+/** Read the system enums again when the platform's DLL changed. A failure keeps the stored ones. */
 async function refreshSystemEnumsAtStartup(context: XppServerContext, log: (line: string) => void): Promise<void> {
   try {
     const configMgr = getConfigManager();
     const roots = [await configMgr.getMicrosoftPackagesPath(), configMgr.getPackagePath()];
     const count = refreshSystemEnums(context.symbolIndex.db, roots.filter((r): r is string => !!r));
-    if (count !== null) log(`Read ${count} system enums from the platform DLLs`);
+    if (count !== null) log(`Read ${count} system enums from the platform DLL`);
   } catch (err) {
     log(`System enums not refreshed: ${err instanceof Error ? err.message : err}`);
   }

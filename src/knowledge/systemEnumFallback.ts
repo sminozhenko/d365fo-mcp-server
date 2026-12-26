@@ -1,23 +1,25 @@
 /**
- * The platform's system enums and their values, as in the DLLs of platform 7.0.8199.70: one enum per
- * entry, "Name: Value Value …", continued on indented lines.
+ * The platform's system enums and their values, as in platform 7.0.8199.70: one enum per entry,
+ * "Name: Value Value …", continued on indented lines.
  *
- * A fallback only. The index reads the enums from the DLLs of the installed version
+ * A fallback only. The index takes the enums from the installed version
  * (metadata/systemEnums.ts) and uses that. This list answers while an index has none: before the first
- * start-up pass, or on a server that cannot reach the DLLs. So it need not follow every platform
+ * start-up pass, or on a server that cannot reach the platform's files. So it need not follow every platform
  * update. Enums that also have an AxEnum file are left out: the index knows those.
  */
-export const SYSTEM_ENUM_FALLBACK = `
+import type { KernelEnum } from './kernelEnums.js';
+
+const SYSTEM_ENUM_FALLBACK = `
 AccessLevel: NA Read Write
-AccessRecordType: DefaultField DefaultTable Field MenuItemAction MenuItemDisplay MenuItemOutput MenuItemWeb
-  SecurityKey Table UserType WebActionItem WebDisplayContentItem WebletItem WebManagedContentItem
-  WebOutputContentItem WebUrlItem
+AccessRecordType: Table Field UserType DefaultTable DefaultField SecurityKey MenuItemDisplay MenuItemOutput
+  MenuItemAction MenuItemWeb WebUrlItem WebActionItem WebDisplayContentItem WebOutputContentItem WebletItem
+  WebManagedContentItem
 AccessRight: NoAccess View Edit Add Correction Delete
-AccessSpecifier: Protected Private Public Internal InternalProtected
+AccessSpecifier: protected private public internal internalProtected
 AccessType: NoAccess View Edit Add Delete
 ActionPanePosition: Auto Left Right
 ActionPaneStyle: Standard Strip
-AggregateFunction: Avg Sum Min Max Count CountDistinct
+AggregateFunction: Avg Sum Min Max Count
 Alignment: Left Right Center
 AnalysisDefaultTotal: Auto No Sum Count DistinctCount Min Max AverageOfChildren ByAccount FirstChild
   LastChild FirstNonEmpty LastNonEmpty
@@ -26,18 +28,17 @@ AnalysisUsage: Auto None Attribute Measure Both
 AOSAuthorization: None CreateDelete UpdateDelete CreateUpdateDelete CreateReadUpdateDelete Read
 AOSClientMode: NotAOS Thin Fat
 ApplCodeDocType: Optional Tables Classes TableMethods ClassMethods
-ApplHelpType: BaseEnums Classes ConfigurationKeys ExtendedDataTypes Fields FormControls Forms Global Hints
-  LicenseCodes MenuItemsAction MenuItemsDisplay MenuItemsOutput Optional Queries Reports SecurityKeys Tables
-  WebActionMenuItems WebDisplayContentItems WebForms WebletItems WebManagedContentItems WebOutputContentItems
-  WebUrlMenuItems
+ApplHelpType: Optional ExtendedDataTypes Tables Fields BaseEnums Forms Reports Queries Classes Global
+  MenuItemsDisplay MenuItemsOutput MenuItemsAction FormControls Hints WebForms LicenseCodes ConfigurationKeys
+  SecurityKeys WebUrlMenuItems WebActionMenuItems WebDisplayContentItems WebOutputContentItems WebletItems
+  WebManagedContentItems
 AssociationType: Strong Weak
 AutoAuthzMode: None Lookup Surrogate
-AutoCompleteDataMode: AllValues Disabled MRUValues ValidValues
+AutoCompleteDataMode: Disabled MRUValues ValidValues AllValues
 AutoMode: Fixed Auto
 AutoNo: Auto No
 AutoNoYes: Auto No Yes
 BreakpointNotify: BreakpointForm BreakpointChange
-BufferState: Unchanged New Updated Deleted Dead
 ButtonGroupStyle: Auto DialogCommitContainer
 ButtonImage: Arrow Mail URL ThreeDots OpenFile Calendar Phone RightArrow
 ButtonStyle: Auto Standard Link CommandLink Tile
@@ -52,25 +53,18 @@ ClientType: COMObject Client Server WorkerThread
 ColumnsMode: Fixed Fill
 COMArgument: NoValue
 COMDispContext: Method PropertyGet PropertyPut PropertyPutRef
-CommonCastContext: Implicit AsExpression IsExpression
-CommonCastMode: TargetIsMap TargetSupportsInheritance CheckSourceMapTable ValidateMapAssignmentCompatibility
-CompilerElementType: Class Form Table Query
 CompilerWarningLevel: Level0 Level1 Level2 Level3 Level4
 COMVariantInOut: In In_out Out Out_retVal
 COMVariantType: VT_EMPTY VT_NULL VT_I2 VT_I4 VT_R4 VT_R8 VT_CY VT_DATE VT_BSTR VT_DISPATCH VT_ERROR VT_BOOL
   VT_VARIANT VT_UNKNOWN VT_DECIMAL RESERVED15 VT_I1 VT_UI1 VT_UI2 VT_UI4 VT_I8 VT_UI8 VT_INT VT_UINT
   RESERVED24 RESERVED25 RESERVED26 VT_SAFEARRAY
-ConcurrencyModel: Auto Optimistic Pessimistic OptimisticLock PessimisticLock
-ConfigType: AccessCodes Application ConfigurationKey LicenseName SerialNo Tools
+ConcurrencyModel: Auto Optimistic Pessimistic
+ConfigType: LicenseName SerialNo AccessCodes Tools Application ConfigurationKey
 ContentLocation: HelpServer OnLine
-ControlAccess: Edit View
+ControlAccess: View Edit
 ControlStyle: Auto TitleField SimpleReadOnly
 CopyCallerQuery: Auto No Yes
-CqlCursorOpCode: XppAnd XppOr XppLessThanOp XppLessThanEqualOp XppEqualOp XppNotEqualOp XppGreaterThanOp
-  XppGreaterThanEqualOp XppNot XppSum XppAvg XppCount XppMin XppMax XppArray XppAdd XppMinus XppMultiply
-  XppDivide XppMod XppLike XppPhysAnd XppPhysOr XppPhysXor XppPhysNot XppIn
-CueAlertCondition: EqualTo GreaterThan GreaterThanOrEqualTo LessThan LessThanOrEqualTo NotEqualTo
-DataAccessImplementations: Native Managed
+CueAlertCondition: GreaterThan LessThan EqualTo NotEqualTo GreaterThanOrEqualTo LessThanOrEqualTo
 DatabaseCLI: Odbc Oci
 DatabaseId: Unknown ISAM MS_Sql_Server Oracle DB2_Universal
 DatabaseLogType: Insert Delete Update RenameKey EventInsert EventDelete EventUpdate EventRenameKey
@@ -79,41 +73,37 @@ DataEntityIntegrationMode: All DataServices DataManagement
 DataSetError: None SetPosition ValidateWrite LinkLeave Create Delete ValidateDelete ValidateField Unpack
   LeaveRecord
 DataSourceLinkTypePropertyValues: Passive Delayed Active Inner Outer Exist NotExist
-DataSourceMetadataChangeType: DataSourceAdded DataSourceProperty FieldAdded FieldProperty FieldRemoved None
-DateDay: Auto Digits1or2 Digits2 None
+DataSourceMetadataChangeType: None FieldProperty FieldAdded FieldRemoved DataSourceProperty DataSourceAdded
+DateDay: Auto None Digits1or2 Digits2
 DateFlags: None FormatAll
-DateFormat: Auto DMY DYM MDY MYD YDM YMD
-DateMonth: Auto Digits1or2 Digits2 Long None Short
-DateSeparator: Auto Dot Hyphen None Slash Space
-DateYear: Auto Digits2 Digits4 None
+DateFormat: Auto YMD YDM MYD MDY DYM DMY
+DateMonth: Auto None Digits1or2 Digits2 Short Long
+DateSeparator: Auto None Space Dot Hyphen Slash
+DateYear: Auto None Digits2 Digits4
 DbBackend: Native Sql
-DBTypes: DB_STR DB_INT DB_DBL DB_DATE DB_ENUM DB_VAR DB_RSTR DB_DATETIME DB_QUEUE DB_TEXT DB_TIME DB_TYPESTR
-  DB_TYPEINT DB_TYPEDBL DB_TYPEDATE DB_TYPEENUM DB_TYPEVAR DB_TYPEDATETIME DB_TYPEQUEUE DB_TYPETEXT DB_CLASS
-  DB_RECBUF_OBJ DB_ANY DB_GUID DB_TYPEGUID DB_INT64 DB_TYPEINT64 DB_VARARG DB_VOID
 DebugPrintTab: Debug InfoLog Database Method ClientServer ActiveX
-DecimalSeparator: Auto Comma Dot
+DecimalSeparator: Auto Dot Comma
 DeploymentRole: Central Workplace
-DeployTo: Client EP EP_Proxies None Server
+DeployTo: None Server Client EP_Proxies EP
 DialogBoxType: InfoBox WarnBox YesNoBox StopBox YesNoCancelBox OkCancelBox YesToAllBox NoToAllBox
   YesToAllNoToAllBox InfoBoxOkCancelBox
 DialogButton: No Yes Cancel Ok YesToAll NoToAll
-DialogSize: Small Medium Large Full
+DialogSize: Small Medium Large
 Direction: Auto LTR RTL
 DirectoryType: Bin Share Config Appl DB Temp Include Log Help
 DisplayFunctionType: None Get Set RecordGet RecordSet
-DisplayMethodKind: NO_DISPLAY DISPLAY_GET DISPLAY_SET DISPLAY_RECORD_GET DISPLAY_RECORD_SET
 EntityCategory: Master Configuration Transaction Reference Document Parameters
 EntityRelationshipType: Entity Relationship
-EntryPointType: MenuItemAction MenuItemDisplay MenuItemOutput ServiceOperation WebActionItem
-  WebManagedContent WebUrlItem
+EntryPointType: MenuItemDisplay MenuItemOutput MenuItemAction ServiceOperation WebActionItem WebUrlItem
+  WebManagedContent
 ExcelExportMode: Static Refreshable
-Exception: Break CLRError CodeAccessSecurity DDEerror Deadlock DuplicateKeyException
-  DuplicateKeyExceptionNotRecovered Error FunctionArgument Info Internal MethodNotFound NoValidRunnableCode
-  Numeric PassClrObjectAcrossTiers Sequence Timeout TypeCast UpdateConflict UpdateConflictNotRecovered
-  ViewDataSourceValidation Warning SystemMaintenance CompanyAccessViolation TransientSqlConnectionError
-  PersistentSqlConnectionError MaximumRetryCountExceeded ItemNotOpened ItemDoesNotExist
+Exception: Info Warning Deadlock Error Internal Break DDEerror Sequence Numeric CLRError CodeAccessSecurity
+  UpdateConflict UpdateConflictNotRecovered DuplicateKeyException DuplicateKeyExceptionNotRecovered Timeout
+  PassClrObjectAcrossTiers NoValidRunnableCode ViewDataSourceValidation SystemMaintenance
+  CompanyAccessViolation TransientSqlConnectionError PersistentSqlConnectionError MaximumRetryCountExceeded
+  MethodNotFound TypeCast FunctionArgument
 ExternalIdType: None Microsoft
-ExtTypes: Byte Word DWord Double String Binary Pointer Void WString
+ExtTypes: Byte Word DWord Double String Binary Pointer void WString
 FastTabExpanded: Auto Yes No Always
 FastTabSummary: Auto Yes No
 FieldAccess: NoAccess View
@@ -132,11 +122,11 @@ FormListArrange: Default AlignLeft AlignTop SnapToGrid
 FormListFormat: Left Right Center JustifyMask Image BMPRight HasImage
 FormListNext: All Focused Selected Cut DropHilited Above Below ToLeft ToRight
 FormNotify: Activate DeActivate Open Close RecordChange NoteClicked RecordsWritten
-FormObjectSetEventType: Active CacheChanged CurrentChanged Leave MarkingChanged PagingParametersChanged
-  Refresh RequestCacheSize RuntimeMetadataChanged
-FormStyle: Auto DetailsFormMaster Dialog DropDialog ListPage Lookup SimpleList SimpleListDetails FormPart
-  DetailsFormTransaction TableOfContents Dashboard EntityPage Sitemap Workspace Inquiry Journal JournalLine
-  Wizard
+FormObjectSetEventType: Active Refresh Leave CurrentChanged CacheChanged RequestCacheSize
+  PagingParametersChanged RuntimeMetadataChanged MarkingChanged
+FormStyle: Auto DetailsFormMaster DetailsFormTransaction Dialog DropDialog FormPart ListPage Lookup
+  SimpleList SimpleListDetails TableOfContents Dashboard Sitemap Workspace EntityPage SimpleDetails
+  TaskSingle TaskDouble Wizard Report
 FormTreeAdd: Root First Last Sort
 FormTreeCheckedState: Unchecked Checked Partial
 FormTreeExpand: Collapse Expand Toggle CollapseReset
@@ -146,24 +136,24 @@ FullTextIndexChangeTracking: Auto Manual
 GeneralDataProtectionRegulation: AccessControlData CustomerContent EndUserIdentifiableInformation_EUII
   EndUserPseudonymousInformation_EUPI SupportData AccountData PublicPersonalData
   OrganizationIdentifiableInformation_OII SystemMetadata PublicNonPersonalData
-GlobalOccMode: Disabled Enabled PerTable Invalid OccPerTable OccGloballyEnabled OccGlobalDisabled
+GlobalOccMode: PerTable Enabled Disabled
 GridBorderStyle: Auto None SingleLine
 GridLinesStyle: Auto None Vertical All
 GridStyle: Auto SimpleReadOnly Tabular List
-GroupNodeType: Action All BaseEnums Classes ConfigurationKeys CueGroups Cues DataDictionary DataSets Display
-  ExtendedDataTypes FormParts Forms HelpDocumentSets InfoParts Jobs LabelFiles LicenseCodes Macros Maps
-  MenuItems Menus Output Parts Perspectives Queries References ReportDataSources ReportImages
-  ReportLayoutTemplates ReportLibraries ReportListStyleTemplates ReportMatrixStyleTemplates
-  ReportPieChartStyleTemplates Reports ReportSectionTemplates ReportStyleTemplates ReportTableStyleTemplates
-  ReportTemplates ReportXYChartStyleTemplates Resources Security SecurityCodePermissions SecurityDuties
-  SecurityKeys SecurityPolicies SecurityPrivileges SecurityProcessCycles SecurityRoles ServiceGroups Services
-  SSRSReports TableCollections Tables Views VisualStudioAnalysisProjects VisualStudioAXModelProjects
-  VisualStudioCSharpProjects VisualStudioProjects VisualStudioVBProjects VisualStudioWebProjects Web
-  WebActionMenuItems WebContentItems WebControls WebDisplayContentItems WebFiles WebForms WebletItems
-  WebListDefs WebManagedContentItems WebMenuItems WebMenus WebModules WebOutputContentItems WebPageDefs
-  WebSiteDefs WebSiteTemps WebStaticFiles WebUrlMenuItems WebWebParts Workflow WorkflowApprovals
-  WorkflowAutomatedTasks WorkflowCategories WorkflowDueDateProvider WorkflowHierarchyProvider
-  WorkflowParticipantProvider WorkflowProviders WorkflowQueueProvider WorkflowTasks WorkflowTypes
+GroupNodeType: All DataDictionary Tables ExtendedDataTypes BaseEnums LicenseCodes TableCollections Macros
+  Classes Forms WebForms Reports Queries Jobs Menus MenuItems Display Output Action WebMenus WebFiles
+  Resources ReportTemplates ReportSectionTemplates ConfigurationKeys SecurityKeys Web Maps Views References
+  WebMenuItems WebUrlMenuItems WebActionMenuItems WebContentItems WebDisplayContentItems
+  WebOutputContentItems WebletItems WebWebParts WebSiteDefs WebSiteTemps WebPageDefs WebStaticFiles
+  Perspectives WebModules WorkflowCategories WorkflowApprovals WorkflowTasks WorkflowTypes DataSets
+  WebControls WebManagedContentItems Workflow Services WebListDefs ReportLibraries SSRSReports
+  ReportStyleTemplates ReportLayoutTemplates ReportListStyleTemplates ReportMatrixStyleTemplates
+  ReportPieChartStyleTemplates ReportTableStyleTemplates ReportXYChartStyleTemplates ReportDataSources
+  ReportImages Parts InfoParts FormParts WorkflowAutomatedTasks Cues CueGroups HelpDocumentSets
+  SecurityCodePermissions SecurityPolicies LabelFiles SecurityDuties SecurityPrivileges SecurityProcessCycles
+  SecurityRoles ServiceGroups WorkflowHierarchyProvider WorkflowParticipantProvider WorkflowQueueProvider
+  WorkflowDueDateProvider VisualStudioProjects VisualStudioAXModelProjects VisualStudioCSharpProjects
+  VisualStudioVBProjects VisualStudioWebProjects VisualStudioAnalysisProjects WorkflowProviders Security
 GroupStyle: Auto BorderedGroup BorderlessGridContainer CustomFilter DetailTitleContainer DialogCommit
   DialogContent MarginlessContainer SplitterHorizontalContainer SplitterVerticalContainer TOCTitleContainer
   TOCTopicSimple TOCTopicFastTabs TOCTopicList Card SidePanel
@@ -198,8 +188,8 @@ LineThickness: None Hairline pt1 pt2 pt3 pt4 pt5 pt6
 LineType: None Solid Dashes ShortDashes DashDot DashDotDot Invisible Double
 ListPageLinkMode: Auto Static Dynamic
 MarkMode: NoMark AreaMark LineMark ColMark
-MenuItemObjectType: Class CueGroup Form FormPart InfoPart Job Query Report SQLReportLibraryReport SSRSReport
-  WebControl WebForm
+MenuItemObjectType: Form Report Job Class Query WebForm WebControl SQLReportLibraryReport InfoPart FormPart
+  CueGroup SSRSReport
 MenuItemType: Display Output Action
 MessageSeverity: Informational Warning Error
 MessagingRole: None Consumer Subscriber Producer Publisher
@@ -218,7 +208,6 @@ PanelStyle: Auto Grid Details DetailsHeader DetailsLine
 PartLocation: Auto PreviewPane
 PartSize: Always Small Medium Large
 PerspectiveUsage: None OLAP
-PerStatementLockMode: PerStatementLockNotSpecified OptimisticLock PessimisticLock
 PreferredCalendar: Gregorian Hijri UmAlQura
 PresenceIndicator: Yes No
 PrinterOrientation: Auto Portrait Landscape
@@ -252,10 +241,9 @@ ResultSetType: ForwardOnly KeysetDriven Dynamic Static
 RoleAssignmentMode: None Manual Automatic
 RoleAssignmentStatus: None Enabled Disabled
 RotateType: RotateNoneFlipNone Rotate90FlipNone Rotate180FlipNone Rotate270FlipNone
-SecurableType: ClassMethod CodePermission DataEntity DataEntityMethod FormControl FormPart FormDatasource
-  InfoPart MenuItemAction MenuItemDisplay MenuItemOutput Report ServiceOperation SSRSReport TableField
-  WebActionItem WebControl WebDisplayContentItem WebletItem WebManagedContentItem WebOutputContentItem
-  WebUrlItem
+SecurableType: MenuItemDisplay MenuItemOutput MenuItemAction WebUrlItem WebActionItem WebDisplayContentItem
+  WebOutputContentItem WebManagedContentItem WebControl WebletItem TableField ClassMethod ServiceOperation
+  FormControl FormPart InfoPart SSRSReport Report CodePermission FormDatasource DataEntity DataEntityMethod
 SecurityObjectEventType: Publish New Update DependencyUpdate Delete Enable Reset
 SecurityObjectType: Role Duty Privilege
 SecurityPolicyAccessLevel: None AllOperations EditCreateDelete CreateDelete DeleteOnly
@@ -263,14 +251,13 @@ SecurityTaskType: Privilege Duty ProcessCycle
 SegmentedEntryState: Invalid Valid
 SegregationOfDutiesResolution: None Exclude Override
 SegregationOfDutiesSeverity: Low Medium High
-SelectionField: Avg Sum Min Max Count Database ComputedColumn Calculation CountDistinct
+SelectionField: Avg Sum Min Max Count Database ComputedColumn
 SessionStatus: Inactive Running MarkedAsKill Killed
-SessionType: BC GUI WebUser Worker
+SessionType: GUI BC Worker WebUser
 ShapeType: Box Ellipse Horizontal Vertical Up Down
-SignDisplay: Auto None Parentheses Prefixed Suffixed
+SignDisplay: Auto None Prefixed Suffixed Parentheses
 Sizing: SizeToHost SizeToContent
 SortOrder: Ascending Descending
-SqlDbDataType: DEFAULT BIGINT
 SqlStatType: Totals Table Index
 SqlSyncLogType: Message DDL
 SqlSyncMessageType: Info Warning Error
@@ -278,7 +265,7 @@ SqlTraceCategory: Statement QueryTime Error Synchronize Deadlock Warning
 StatementType: Update Delete Insert Select DDL Proc Other
 StaticTextStyle: Auto MainInstruction
 StatusBarStyle: Auto None Simple Full SimpleWithoutClose
-SubscriberAccessLevel: NotSpecified NoAccess Read Update CreateOnly Create Correct Delete Invoke
+SubscriberAccesslevel: NotSpecified NoAccess Read Update CreateOnly Create Correct Delete Invoke
 SubscriptionRole: Publisher Subscriber
 SysDataSharingType: None Duplicate Single
 SysDataState: Default Archive
@@ -289,29 +276,27 @@ SystemMonitorCounter: SqlSelectCalls SqlSelectBytes SqlSelectRows SqlInsertCalls
   SqlDeleteCalls SqlWaitTime AOSInCalls AOSInBytes AOSOutCalls AOSOutBytes AOSWaitTime SqlInsertBytes
   SqlInsertRows SqlUpdateBytes SqlUpdateRows SqlDeleteBytes SqlDeleteRows
 SysTraceType: CSTrace DBTrace SqlTrace
-SysXppEventHandlerType: XppStatic ManagedStatic XppStaticRuntime ManagedStaticRuntime InstanceRuntime
-  XppDynamic ManagedDynamic
 TableAccess: NoAccess View Edit Add Correction Delete
 TableGroup: Miscellaneous Parameter Group Main Transaction WorksheetHeader WorksheetLine Framework Reference
   Worksheet TransactionHeader TransactionLine Staging
 TableRelation: Field ThisFixed ExternFixed Dataset Relation Inheritance
-TableScope: CurrentTableOnly IncludeBaseTables IncludeDerivedTables EntireHierarchy
-TableType: Regular InMemory TempDB View
+TableScope: CurrentTableOnly IncludeBaseTables IncludeDerivedTables
+TableType: Regular InMemory TempDB
 TabPageStyle: Auto DetailsFormGrid DetailsFormDetails DetailsFormLinesPanel
 TabStyle: Auto Tabs FastTabs VerticalTabs IndexTabs Panorama DropList
-ThousandSeparator: Apostrophe Auto Comma Dot None Space
-TimeFormat: AMPM Auto Hour24
-TimeSeparator: Auto Colon Comma Dot Slash Space
+ThousandSeparator: Auto None Dot Comma Apostrophe Space
+TimeFormat: Auto Hour24 AMPM
+TimeSeparator: Auto Colon Dot Space Comma Slash
 Timezone: GMTMINUS1200INTERNATIONALDATELINEWEST GMTMINUS1100COORDINATEDUNIVERSALTIME
   GMTMINUS1100MIDWAYISLAND_SAMOA GMTMINUS1000HAWAII GMTMINUS0900ALASKA GMTMINUS0800PACIFICTIME
   GMTMINUS0800TIJUANA_BAJACALIFORNIA GMTMINUS0700ARIZONA GMTMINUS0700MOUNTAINTIME
   GMTMINUS0700CHIHUAHUA_LAPAZ_MAZATLAN GMTMINUS0700BRITISHCOLUMBIA GMTMINUS0600CENTRALAMERICA
   GMTMINUS0600CENTRALTIME GMTMINUS0600GUADALAJARA_MEXICOCITY GMTMINUS0600SASKATCHEWAN GMTMINUS0600ALBERTA
-  GMTMINUS0500BOGOTA_LIMA_QUITO_RIOBRANCO GMTMINUS0500CHETUMAL GMTMINUS0500EASTERNTIME GMTMINUS0500INDIANA
+  GMTMINUS0500BOGOTA_LIMA_QUITO_RIOBRANCO GMTMINUS0500EASTERNTIME GMTMINUS0500INDIANA GMTMINUS0500CHETUMAL
   GMTMINUS0500MANITOBA GMTMINUS0400ASUNCION GMTMINUS0400ATLANTICTIME GMTMINUS0400LAPAZ GMTMINUS0400MANAUS
-  GMTMINUS0430CARACAS GMTMINUS0330NEWFOUNDLAND GMTMINUS0300_SALVADOR GMTMINUS0300BRASILIA
-  GMTMINUS0300BUENOSAIRES GMTMINUS0300BUENOSAIRES_GEORGETOWN GMTMINUS0300GREENLAND GMTMINUS0300MONTEVIDEO
-  GMTMINUS0300SANTIAGO GMTMINUS0200MIDATLANTIC GMTMINUS0100AZORES GMTMINUS0100CAPEVERDIS GMT_CASABLANCA
+  GMTMINUS0300SANTIAGO GMTMINUS0430CARACAS GMTMINUS0330NEWFOUNDLAND GMTMINUS0300_SALVADOR
+  GMTMINUS0300BRASILIA GMTMINUS0300BUENOSAIRES GMTMINUS0300BUENOSAIRES_GEORGETOWN GMTMINUS0300GREENLAND
+  GMTMINUS0300MONTEVIDEO GMTMINUS0200MIDATLANTIC GMTMINUS0100AZORES GMTMINUS0100CAPEVERDIS GMT_CASABLANCA
   GMT_CASABLANCA_MONTROVIA_REYKJAVIK GMT_COORDINATEDUNIVERSALTIME GMT_DUBLIN_EDINBURGH_LISBON_LONDON
   GMT_PLUS0300KALININGRAD_MINSK GMTPLUS0100_AMSTERDAM_BERLIN_BERN_ROME
   GMTPLUS0100BELGRADE_BRATISLAVA_BUDAPEST GMTPLUS0100BRUSSELS_COPENHAGEN_MADRID
@@ -332,41 +317,39 @@ Timezone: GMTMINUS1200INTERNATIONALDATELINEWEST GMTMINUS1100COORDINATEDUNIVERSAL
   GMTPLUS1000VLADIVOSTOK GMTPLUS1100CHOKURDAKH GMTPLUS1100MAGADAN_SOLOMONIS
   GMTPLUS1200ANADYR_PETRO_KAMCHATSKY GMTPLUS1200AUCKLAND_WELLINGTON GMTPLUS1200COORDINATEDUNIVERSALTIME
   GMTPLUS1200FIJI_KAMCHATKA_MARSHALLIS GMTPLUS1300NUKU_ALOFA
-TimeZonePreference: Auto NoConversion User
-ToggleButtonStyle: None Check Radio Auto
+TimeZonePreference: Auto User NoConversion
+ToggleButtonStyle: Auto None Check Radio
 TotalType: Sum Avg Max Min
 Types: String Integer Real Date Enum RString UtcDateTime Container VarString Record Class UserType AnyType
-  BLOB Void Guid Int64 Time VarArg
+  BLOB void Guid Int64 Time VarArg
 Uncheck: None TableSecurityPermission XDS
-UndefinedEnum:
 UnionType: None Union UnionAll
-Units: mm cm pt Char Inch
+Units: mm cm pt char Inch
 UserAccountType: ADUser ADGroup ClaimsUser ClaimsGroup
 UserLicenseType: None SelfServe Task Functional Enterprise Server Universal Activity Finance SCM Commerce
   Project HR
-UserTypes: String Integer Real Date Enum UtcDateTime Container Guid Int64
-UtilElementType: ActionTool AdminUserSetup Class ClassInstanceMethod ClassInternalHeader ClassStaticMethod
-  ConfigurationKey Cue CueGroup DataSet DisplayTool DocSet Enum ExtendedType Form FormPart InfoPart Job
-  LabelFile LabelFileLanguage LicenseCode Macro Menu OutputTool Perspective PrivateProject Query Reference
-  Report ReportLibrary ReportSectionTemplate ReportTemplate ReportUser RESERVED33 Resource SecCodePermission
-  SecDuty SecPolicy SecPrivilege SecProcessCycle SecRole SecurityKey Service ServiceGroup
-  ServiceNodeReference SharedProject SSRSReport SSRSReportDataSource SSRSReportImage SSRSReportLayoutTemplate
-  SSRSReportListStyleTemplate SSRSReportMatrixStyleTemplate SSRSReportPieChartStyleTemplate
-  SSRSReportTableStyleTemplate SSRSReportXYChartStyleTemplate Table TableCollection TableField
-  TableFieldGroup TableFullTextIndex TableIndex TableInstanceMethod TableInternalHeader TableMap
-  TableRelation TableStaticMethod UserMenu Usersetup UserSetupQuery ViewQuery VSProject_Analysis
-  VSProject_AXModel VSProject_CSharp VSProject_VB VSProject_Web WebActionItem WebControl
-  WebDisplayContentItem WebForm WebletItem WebListDef WebManagedContentItem WebMenu WebModule
-  WebOutputContentItem WebPageDef WebSiteDef WebSiteTemp WebSourceFile WebStaticFile WebUrlItem WebWebPart
-  WorkflowApproval WorkflowAutomatedTask WorkflowCategory WorkflowDueDateProvider WorkflowHierarchyProvider
-  WorkflowParticipantProvider WorkflowQueueProvider WorkflowTask WorkflowType
+UtilElementType: DisplayTool OutputTool ActionTool Macro Job AdminUserSetup UserSetupQuery Form
+  TableInstanceMethod ClassStaticMethod ClassInstanceMethod LicenseCode Menu UserMenu Report ReportTemplate
+  Query Resource TableStaticMethod ClassInternalHeader TableInternalHeader TableRelation TableMap
+  ReportSectionTemplate ViewQuery Usersetup WebMenu RESERVED33 WebForm ConfigurationKey SecurityKey
+  SharedProject PrivateProject Enum ExtendedType TableField TableIndex Table Class TableFieldGroup ReportUser
+  TableCollection Reference WebUrlItem WebActionItem WebDisplayContentItem WebOutputContentItem WebletItem
+  WebWebPart WebSiteDef WebSiteTemp WebPageDef WebStaticFile Perspective WebModule WorkflowType WorkflowTask
+  WorkflowApproval WorkflowCategory DataSet WebControl WebSourceFile WebManagedContentItem Service WebListDef
+  ReportLibrary SecCodePermission SecDuty SecPolicy SecPrivilege SecProcessCycle SecRole SSRSReport
+  SSRSReportLayoutTemplate SSRSReportListStyleTemplate SSRSReportMatrixStyleTemplate
+  SSRSReportPieChartStyleTemplate SSRSReportTableStyleTemplate SSRSReportXYChartStyleTemplate
+  SSRSReportDataSource SSRSReportImage InfoPart FormPart Cue CueGroup DocSet VSProject_AXModel
+  VSProject_CSharp VSProject_VB VSProject_Web VSProject_Analysis ServiceGroup ServiceNodeReference
+  WorkflowAutomatedTask LabelFile LabelFileLanguage WorkflowHierarchyProvider WorkflowParticipantProvider
+  WorkflowQueueProvider WorkflowDueDateProvider TableFullTextIndex
 UtilEntryLevel: sys syp gls glp fpk fpp sln slp isv isp var vap cus cup usr usp
 UtilFileType: Application KernelHelp
 ValidTimeStateAutoQuery: AsOfDate DateRange
 ValidTimeStateFieldType: None Date UtcDateTime
 ValidTimeStateMode: NoGap Gap
 ValidTimeStateQueryType: Current AsOf Range
-ValidTimeStateUpdate: NotSpecified CreateNewTimePeriod Correction EffectiveBased
+ValidTimeStateUpdate: CreateNewTimePeriod Correction EffectiveBased
 ViewDataSourceMethod: DefaultRow InitValue ValidateDelete ValidateWrite
 ViewEditMode: Auto View Edit
 WaitStatus: WAIT_OBJECT_0 WAIT_ABANDONED WAIT_TIMEOUT WAIT_FAILED
@@ -384,16 +367,32 @@ WorkflowElementType: Approval Task Subworkflow AutomatedTask ConditionalGateway 
   Parallel ParallelBranch LineItemWorkflow
 WorkLoadType: Other Online System Async Batch Services SystemJob OData Grpc
 XppEventHandlerCalledWhen: Pre Post
-xRefKind: BasicType Class ClassInstanceMethod ClassStaticMethod ClrType ClrTypeMethod CodePermission
-  ConfigurationKey Cue CueGroup DataSet DataSetMethod Duty Enum Enumerator ExtendedType Form FormMethod
-  FormPart InfoPart Job Label LicenseCode LocalMethod Map MapField MapInstanceMethod MapStaticMethod Menu
-  MenuItemAction MenuItemDisplay MenuItemOutput Nil Policy Predefined Privilege ProcessCycle Query Report
-  Role SecurityKey Service ServiceGroup SSRSReport SSRSReportDataSource SSRSReportLayoutTemplate
+xRefKind: Nil Table TableField TableInstanceMethod TableStaticMethod Map MapField MapInstanceMethod
+  MapStaticMethod TableIndex Class ClassInstanceMethod ClassStaticMethod LocalMethod ExtendedType Enum
+  Enumerator BasicType Label Predefined SecurityKey ConfigurationKey LicenseCode MenuItemDisplay
+  MenuItemOutput MenuItemAction WebUrlItem WebActionItem WebDisplayContentItem WebOutputContentItem ClrType
+  ClrTypeMethod Form WebForm Report Query Job Menu WebMenu WebModule DataSet WebManagedContentItem WebControl
+  WebPageDef WebStaticFile Service Cue CueGroup FormMethod DataSetMethod InfoPart FormPart
+  VisualStudioProject VsProjectAxModeling VsProjectCsharp VsProjectVisualBasic VsProjectWebApplication
+  VsProjectAnalysisServices SSRSReport SSRSReportLayoutTemplate SSRSReportTableStyleTemplate
   SSRSReportListStyleTemplate SSRSReportMatrixStyleTemplate SSRSReportPieChartStyleTemplate
-  SSRSReportTableStyleTemplate SSRSReportXYChartStyleTemplate Table TableField TableFullTextIndex TableIndex
-  TableInstanceMethod TableStaticMethod VisualStudioProject VsProjectAnalysisServices VsProjectAxModeling
-  VsProjectCsharp VsProjectVisualBasic VsProjectWebApplication WebActionItem WebControl WebDisplayContentItem
-  WebForm WebManagedContentItem WebMenu WebModule WebOutputContentItem WebPageDef WebStaticFile WebUrlItem
+  SSRSReportXYChartStyleTemplate SSRSReportDataSource ServiceGroup CodePermission Privilege Duty Role
+  ProcessCycle Policy TableFullTextIndex
 XRefMode: COMPILE PROPERTY
-XRefReference: Definition Declaration Read Write Call Event_handler_call
+XRefReference: Definition Declaration Read Write Call EventHandlerCall
 `;
+
+let byLowerName: Map<string, KernelEnum> | undefined;
+
+/** The enum of this name (any case) in the built-in copy of the platform's list. */
+export function getFallbackSystemEnum(name: string): KernelEnum | undefined {
+  byLowerName ??= new Map(
+    SYSTEM_ENUM_FALLBACK.trim()
+      .split(/\n(?! )/)
+      .map(entry => {
+        const [enumName, values] = entry.split(':');
+        return [enumName.toLowerCase(), { name: enumName, values: values.trim().split(/\s+/) }];
+      }),
+  );
+  return byLowerName.get(name.trim().toLowerCase());
+}

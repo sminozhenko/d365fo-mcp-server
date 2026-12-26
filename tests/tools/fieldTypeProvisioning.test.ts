@@ -280,6 +280,17 @@ describe('d365fo_file modify add-field', () => {
     expect(text(r)).toContain(`${enumName} is an enum, not an EDT`);
   });
 
+  it('uses the EDT when one has the name of a system enum', async () => {
+    known.set('FormViewOption', { type: 'edt', base: 'String' });
+    createsWithPrefix();
+    await d365foFileTool(
+      call({ action: 'create', objectType: 'table', objectName: 'ContosoClaim', properties: { fields: [{ name: 'View', edt: 'FormViewOption' }] } }),
+      ctx,
+    );
+    expect(createCalls()[0].properties.fields[0]).toMatchObject({ name: 'View', edt: 'FormViewOption' });
+    expect(createCalls()[0].properties.fields[0]).not.toHaveProperty('enumType');
+  });
+
   // Field names such as SortOrder are also kernel enum names: only a named type counts.
   it('does not read a field name as a kernel enum', async () => {
     createsWithPrefix();
