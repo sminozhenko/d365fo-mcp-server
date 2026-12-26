@@ -46,6 +46,7 @@ import {
 } from './enumValueNames.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { checkIntrinsicMember, isMemberIntrinsic } from './intrinsicMembers.js';
+import { findSystemEnum, type SystemEnum } from '../../metadata/systemEnums.js';
 
 export const resolveReferencesArgsSchema = z.object({
   code: z.string().describe(
@@ -227,6 +228,9 @@ export const OBJECT_BUILTIN_METHODS = new Set([
 ]);
 
 const TABLE_LIKE_TYPES = new Set(['table', 'view', 'map', 'data-entity', 'table-extension']);
+
+/** Index rows that make `Name` in `Name::member` an AOT type. A field or a method called Name does not. */
+const STATIC_OWNER_TYPES = new Set([...TABLE_LIKE_TYPES, 'enum', 'class', 'class-extension']);
 
 // Intrinsic function → expected symbol types of the FIRST argument.
 // null = any indexed symbol type counts (e.g. identifierStr).
@@ -793,12 +797,17 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     return enumValueCache.get(key) ?? null;
   };
 
+  /** The system enum `name` means, unless the AOT has a type of that name: then the index decides. */
+  const systemEnum = (name: string): SystemEnum | null =>
+    lookupTypes(name).some(t => STATIC_OWNER_TYPES.has(t)) ? null : findSystemEnum(deps.db, name);
+
   const isKnownType = (name: string): boolean => {
     const lower = name.toLowerCase();
     return XPP_BUILTIN_TYPES.has(lower)
       || KERNEL_TYPES.has(lower)
       || locals.declaredNames.has(lower)
-      || lookupTypes(name).length > 0;
+      || lookupTypes(name).length > 0
+      || systemEnum(name) !== null;
   };
 
   // Memoised per call and reported once per type — a name commonly appears as
@@ -947,6 +956,27 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // The class being written cannot be in the index yet; its own members are
     // checked by the compiler a moment later.
     if (selfDeclared.has(lower)) { verifiedCount++; continue; }
+
+    const platformEnum = systemEnum(typeName);
+    if (platformEnum) {
+      const start = m.index ?? 0;
+      // `Some.Namespace.OrderMode::Value` names a .NET enum, not this one.
+      const qualified = /\.\s*$/.test(cleaned.slice(Math.max(0, start - 40), start));
+      if (qualified || platformEnum.values.some(v => v.toLowerCase() === member.toLowerCase())) {
+        verifiedCount++;
+        continue;
+      }
+      violations.push({
+        kind: 'unknown-enum-value',
+        severity: hasUsingDirective ? 'warning' : 'error',
+        line,
+        identifier: `${typeName}::${member}`,
+        detail: `"${member}" is not a value of the system enum ${platformEnum.name}. ` +
+          `Its values: ${platformEnum.values.join(', ')}.` +
+          (hasUsingDirective ? ' The source has a `using` directive — if it imports a .NET enum of this name, ignore this.' : ''),
+      });
+      continue;
+    }
 
     const types = lookupTypes(typeName);
     if (types.length === 0) {

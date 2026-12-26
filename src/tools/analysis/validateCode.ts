@@ -26,6 +26,7 @@ import { resolveReferencesTool } from '../write/resolveReferences.js';
 import { describeDataMethodFinding, findFormDataMethodErrors } from '../write/formDataMethodGate.js';
 import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { isKernelEnum } from '../../knowledge/kernelEnums.js';
+import { findSystemEnum } from '../../metadata/systemEnums.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
 import { type XmlNode, parseNodes, firstChild, textValueOf } from '../../utils/xmlNodeTree.js';
 import { getConfigManager } from '../../utils/configManager.js';
@@ -270,7 +271,7 @@ function resolveXmlReferences(
   // DefaultNoYes to "correct" it to — real enums, so the edit compiles clean and
   // means the wrong thing. See knowledge/kernelEnums.ts.
   for (const en of extractTagValues(xml, 'EnumType')) {
-    if (isKernelEnum(en) || symbolExistsInIndex(db, en, 'enum')) {
+    if (isKernelEnum(en) || symbolExistsInIndex(db, en, 'enum') || findSystemEnum(db, en)) {
       verified++;
     } else {
       violations.push({

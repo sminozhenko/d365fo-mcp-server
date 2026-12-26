@@ -482,6 +482,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`validate_code` accepts the enums that the platform itself defines, such as
+  `SelectionField::Sum` or `FormViewOption::Details`.** They have no AxEnum file, and the server
+  knew only 20 of them by name, so correct code got "Static method not found" or "not found in
+  the index". The index now takes these enums and their values from the platform's DLLs in the
+  `bin` folder of the packages path, so they match the installed version. A wrong value is still
+  an error, and the message lists the real ones. An existing index is filled shortly after the
+  server starts, and again after a platform update (not with `REINDEX_CHANGED_ON_STARTUP=false`).
+  A server without the packages folder (Azure) gets them the next time the platform pipeline
+  extracts the metadata and builds the index.
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
