@@ -65,7 +65,7 @@ function beforeValue(declarator: string): string {
 
 /** Look `member` up among the constants and static fields reachable through `className`. */
 export function lookupClassConstant(db: DbLike, className: string, member: string): ConstantLookup {
-  const owners = ownersOf(db, className);
+  const { owners, missingParent } = ownersOf(db, className);
   const wanted = member.toLowerCase();
   const has = (names: readonly string[]) => names.some(n => n.toLowerCase() === wanted);
 
@@ -79,7 +79,7 @@ export function lookupClassConstant(db: DbLike, className: string, member: strin
     else found.forEach(n => names.add(n));
   }
 
-  let unreadable: string | undefined;
+  let unreadable = missingParent;
   for (const owner of owners) {
     const found = namesIn(readFile(owner.file_path));
     if (found && has(found)) return { status: 'found' };
@@ -91,25 +91,37 @@ export function lookupClassConstant(db: DbLike, className: string, member: strin
     : { status: 'unreadable', owner: unreadable };
 }
 
-/** The class itself, its parents, and the extension classes of each of them. */
-function ownersOf(db: DbLike, className: string): SymbolHit[] {
+/**
+ * The class itself, its parents, and the extension classes of each of them.
+ * `missingParent`: a parent the index does not have (a kernel class, a package not indexed).
+ */
+function ownersOf(db: DbLike, className: string): { owners: SymbolHit[]; missingParent?: string } {
   const owners: SymbolHit[] = [];
   const visited = new Set<string>();
   let next: string | null = className;
-  while (next && visited.size < MAX_PARENTS && !visited.has(next.toLowerCase())) {
+  // `Object` is the kernel's root class: never indexed, and without constants.
+  while (next && next.toLowerCase() !== 'object' && visited.size < MAX_PARENTS && !visited.has(next.toLowerCase())) {
     visited.add(next.toLowerCase());
     const hits = lookupSymbolsNocase(db, next, { types: OWNER_TYPES, limit: 5 });
-    if (hits.length === 0) break;
+    if (hits.length === 0) return { owners, missingParent: next };
     owners.push(...hits);
-    const extensions = db
-      .prepare('SELECT DISTINCT extension_name AS name FROM extension_metadata WHERE base_object_name = ?')
-      .all(hits[0].name) as Array<{ name: string }>;
-    for (const { name } of extensions) {
+    for (const name of extensionClassesOf(db, hits[0].name)) {
       owners.push(...lookupSymbolsNocase(db, name, { types: ['class'], limit: 1 }));
     }
     next = hits[0].extends_class;
   }
-  return owners;
+  return { owners };
+}
+
+function extensionClassesOf(db: DbLike, baseName: string): string[] {
+  try {
+    const rows = db
+      .prepare('SELECT DISTINCT extension_name AS name FROM extension_metadata WHERE base_object_name = ?')
+      .all(baseName) as Array<{ name: string }>;
+    return rows.map(r => r.name);
+  } catch {
+    return []; // an index from before extension_metadata existed
+  }
 }
 
 /** Null when there is no declaration to read. */

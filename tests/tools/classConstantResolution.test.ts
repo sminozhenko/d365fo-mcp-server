@@ -88,6 +88,19 @@ beforeAll(() => {
   });
   addClass('ContosoFileOnly', { onDisk: 'public class ContosoFileOnly\n{\n    public const int OnDisk = 1;\n}' });
   addClass('ContosoCompiledOnly');
+  addClass('ContosoRoot', { extendsClass: 'Object', stored: 'class ContosoRoot extends Object\n{\n}' });
+  addClass('ContosoOrphan', {
+    extendsClass: 'ContosoNotIndexed',
+    stored: 'public class ContosoOrphan extends ContosoNotIndexed\n{\n    const int Own = 1;\n}',
+  });
+
+  index.addSymbol({ name: 'ContosoTable', type: 'table', filePath: 'x.xml', model: MODEL });
+  index.writeObjectSource(
+    'table',
+    'ContosoTable',
+    MODEL,
+    classXml('ContosoTable', 'public class ContosoTable extends common\n{\n    public const int MaxRows = 5;\n}'),
+  );
 
   deps = { db: index.getReadDb(), getLabelById: () => [], getLabelFileIds: () => [] };
 });
@@ -108,6 +121,7 @@ describe('Class::Constant', () => {
     ['a static field', 'ContosoHelper::cache'],
     ['a constant of the parent class', 'ContosoHelper::Inherited'],
     ['a constant of an extension class', 'ContosoHelper::FromExtension'],
+    ['a constant of a table', 'ContosoTable::MaxRows'],
     ['a constant newer than the index', 'ContosoChanged::Newer'],
     ['a constant of a class without a stored copy', 'ContosoFileOnly::OnDisk'],
   ])('accepts %s', (_what, expr) => {
@@ -129,6 +143,33 @@ describe('Class::Constant', () => {
     expect(findings('ContosoHelper::findXyz()')[0]?.severity).toBe('error');
     expect(findings('ContosoHelper::OrderNumber ()')[0]?.severity).toBe('error');
     expect(findings('ContosoHelper::find()')).toEqual([]);
+  });
+
+  it('points to the table when the owner is a table', () => {
+    expect(findings('int i = ContosoTable::MaxRow')[0]?.detail).toContain('objectType="table"');
+  });
+
+  it('warns when a parent class is not in the index', () => {
+    expect(findings('int i = ContosoOrphan::Own')).toEqual([]);
+    const found = findings('int i = ContosoOrphan::FromParent');
+    expect(found[0]?.severity).toBe('warning');
+    expect(found[0]?.detail).toContain('ContosoNotIndexed');
+  });
+
+  it('does not take the root class Object for a missing parent', () => {
+    expect(findings('int i = ContosoRoot::Typo')[0]?.severity).toBe('error');
+  });
+
+  it('works with an index that has no extension_metadata table', () => {
+    const old = {
+      prepare: (sql: string) => {
+        if (sql.includes('extension_metadata')) throw new Error('no such table: extension_metadata');
+        return deps.db.prepare(sql);
+      },
+    };
+    const check = (code: string) => resolveXppReferences(code, { ...deps, db: old }).violations;
+    expect(check('str s = ContosoHelper::OrderNumber;')).toEqual([]);
+    expect(check('str s = ContosoHelper::OrderNumbr;')).toHaveLength(1);
   });
 
   it('warns when the declaration cannot be read, and does not refuse the write', () => {
