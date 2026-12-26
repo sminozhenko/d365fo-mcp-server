@@ -3,8 +3,8 @@
  *
  * `ContosoHelper::OrderNumber` names a `const` or a static field, not a method. Both are
  * written in the class declaration, and the index has rows for methods only, so every
- * constant used to be reported as a missing static method: 10,819 different ones in the
- * X++ Microsoft ships.
+ * constant used to be reported as a missing static method: 10,818 different ones in the
+ * X++ of a full installation, most of it Microsoft's.
  *
  * The declaration is read from the XML copy the index keeps (object_source), which an
  * index-only deployment has too. A name that is not in the copies is looked for in the
