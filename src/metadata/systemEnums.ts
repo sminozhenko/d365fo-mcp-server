@@ -15,6 +15,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { enumValueNamesFromXml } from './enumValueXml.js';
 import type { XppSymbolIndex } from './symbolIndex.js';
 import { getKernelEnum } from '../knowledge/kernelEnums.js';
 import { getFallbackSystemEnum } from '../knowledge/systemEnumFallback.js';
@@ -27,7 +28,6 @@ interface ReadableDb {
 
 const DLL = 'Microsoft.Dynamics.AX.Metadata.dll';
 const OPEN_TAG = '<AxEnum';
-const NAME_RE = /<Name>\s*([^<\s]+)\s*<\/Name>/;
 /** The X++ primitive type, which the platform describes as an enum. */
 const NOT_ENUMS = new Set(['boolean']);
 /** Part of the fingerprint: raise it when a release reads or stores the enums differently than the one before. */
@@ -82,8 +82,8 @@ function readEnums(packagesRoot: string): SystemEnum[] {
 /** One AxEnum file without its closing tag, or null when a name or a value is missing. */
 function parseEnum(xml: string): SystemEnum | null {
   const [head, ...blocks] = xml.split(/<AxEnumValue\b/);
-  const name = NAME_RE.exec(head)?.[1];
-  const values = blocks.map(block => NAME_RE.exec(block)?.[1]).filter(v => v !== undefined);
+  const name = /<Name>\s*([^<\s]+)\s*<\/Name>/.exec(head)?.[1];
+  const values = enumValueNamesFromXml(xml);
   // A second file inside this one: the first has no closing tag.
   const closed = !/<AxEnum[\s>]/.test(xml.slice(OPEN_TAG.length));
   return name && closed && values.length > 0 && values.length === blocks.length ? { name, values } : null;

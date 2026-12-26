@@ -797,9 +797,9 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
   // `Enum::Value` uses in shipped X++ were exactly this (OrderType,
   // MessageType, OperationType, Operator under `using Microsoft.Xrm.Sdk.Query;`
   // and the like), so with a using in sight the finding is only a warning.
-  const unknownEnumValue = (identifier: string, line: number, detail: string, certain = true): ReferenceViolation => ({
+  const unknownEnumValue = (identifier: string, line: number, detail: string, { allValuesKnown = true } = {}): ReferenceViolation => ({
     kind: 'unknown-enum-value',
-    severity: hasUsingDirective || !certain ? 'warning' : 'error',
+    severity: hasUsingDirective || !allValuesKnown ? 'warning' : 'error',
     line,
     identifier,
     detail: detail +
@@ -982,7 +982,7 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
         line,
         `"${member}" is not a value of the system enum ${platformEnum.name}. Its values: ${values.join(', ')}.` +
           (installed ? '' : ' This list is built in, not read from the installed platform version, so a value may be missing.'),
-        installed,
+        { allValuesKnown: installed },
       ));
       continue;
     }
