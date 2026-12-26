@@ -482,6 +482,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`validate_code` accepts a class constant or static field used as `Class::Name`.** It looked
+  the name up among the methods only and reported valid code as the error "Static method not
+  found", which also refused the write with `GROUNDING_ENFORCE=true`. It now reads the class
+  declaration, with its parent classes and extensions, from the copy in the index or from the
+  file. A misspelled constant is still an error and names the closest one. When no declaration
+  can be read, it is a warning that does not refuse the write. No re-index needed.
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
