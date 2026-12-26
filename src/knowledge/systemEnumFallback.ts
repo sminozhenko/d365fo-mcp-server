@@ -5,7 +5,7 @@
  * A fallback only. The index takes the enums from the installed version
  * (metadata/systemEnums.ts) and uses that. This list answers while an index has none: before the first
  * start-up pass, or on a server that cannot reach the platform's files. So it need not follow every platform
- * update. Enums that also have an AxEnum file are left out: the index knows those.
+ * update.
  */
 import type { KernelEnum } from './kernelEnums.js';
 

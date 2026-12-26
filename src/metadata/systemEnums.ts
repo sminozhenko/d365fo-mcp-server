@@ -26,9 +26,11 @@ interface ReadableDb {
 }
 
 const DLL = 'Microsoft.Dynamics.AX.Metadata.dll';
+const OPEN_TAG = '<AxEnum';
+const NAME_RE = /<Name>\s*([^<\s]+)\s*<\/Name>/;
 /** The X++ primitive type, which the platform describes as an enum. */
 const NOT_ENUMS = new Set(['boolean']);
-/** Part of the fingerprint: raise it when this file reads or stores the enums differently. */
+/** Part of the fingerprint: raise it when a release reads or stores the enums differently than the one before. */
 const FORMAT = 1;
 const SOURCE_META = 'system_enums_source';
 /** Inside a Microsoft model's folder, so that the blob upload and download carry it along. */
@@ -55,21 +57,36 @@ function sourceOf(packagesRoot: string): string | null {
   }
 }
 
-/** The AxEnum files embedded in the DLL. They are stored as plain text, so no .NET is needed to find them. */
+/**
+ * The AxEnum files embedded in the DLL. They are stored as plain text, so no .NET is needed to find them.
+ *
+ * All of them or an error: the stored enums switch the built-in list off, so with a part of them the
+ * others would be reported as unknown.
+ */
 function readEnums(packagesRoot: string): SystemEnum[] {
   const dll = fs.readFileSync(path.join(packagesRoot, 'bin', DLL));
   const enums: SystemEnum[] = [];
-  for (let start = dll.indexOf('<AxEnum '); start >= 0; start = dll.indexOf('<AxEnum ', start + 1)) {
-    const end = dll.indexOf('</AxEnum>', start);
-    if (end < 0) break;
-    const xml = dll.toString('utf8', start, end);
-    const name = /<Name>([^<]+)<\/Name>/.exec(xml)?.[1];
-    if (!name || NOT_ENUMS.has(name.toLowerCase())) continue;
-    const values = [...xml.matchAll(/<AxEnumValue>[\s\S]*?<Name>([^<]+)<\/Name>/g)].map(m => m[1]);
-    enums.push({ name, values });
+  let found = 0;
+  for (let start = dll.indexOf(OPEN_TAG); start >= 0; start = dll.indexOf(OPEN_TAG, start + OPEN_TAG.length)) {
+    // Not AxEnumValue or AxEnumExtension.
+    if (!/^[\s>]/.test(dll.toString('latin1', start + OPEN_TAG.length, start + OPEN_TAG.length + 1))) continue;
+    found++;
+    const e = parseEnum(dll.toString('utf8', start, Math.max(start, dll.indexOf('</AxEnum>', start))));
+    if (!e) throw new Error(`cannot read AxEnum file ${found} in ${DLL}`);
+    if (!NOT_ENUMS.has(e.name.toLowerCase())) enums.push(e);
   }
   if (enums.length === 0) throw new Error(`no AxEnum files in ${DLL}`);
   return enums;
+}
+
+/** One AxEnum file without its closing tag, or null when a name or a value is missing. */
+function parseEnum(xml: string): SystemEnum | null {
+  const [head, ...blocks] = xml.split(/<AxEnumValue\b/);
+  const name = NAME_RE.exec(head)?.[1];
+  const values = blocks.map(block => NAME_RE.exec(block)?.[1]).filter(v => v !== undefined);
+  // A second file inside this one: the first has no closing tag.
+  const closed = !/<AxEnum[\s>]/.test(xml.slice(OPEN_TAG.length));
+  return name && closed && values.length > 0 && values.length === blocks.length ? { name, values } : null;
 }
 
 /** The first root that holds the DLL, and the fingerprint of that DLL. */
@@ -85,7 +102,7 @@ function findSource(packagesRoots: string[]): { root: string; source: string } |
 export function storeSystemEnums(db: Db, set: SystemEnumSet): void {
   db.transaction(() => {
     db.prepare('DELETE FROM system_enums').run();
-    const insert = db.prepare('INSERT INTO system_enums (name, value_names) VALUES (?, ?)');
+    const insert = db.prepare('INSERT OR REPLACE INTO system_enums (name, value_names) VALUES (?, ?)');
     for (const e of set.enums) insert.run(e.name, JSON.stringify(e.values));
     db.prepare('INSERT OR REPLACE INTO _index_meta (key, value) VALUES (?, ?)').run(SOURCE_META, set.source);
   })();

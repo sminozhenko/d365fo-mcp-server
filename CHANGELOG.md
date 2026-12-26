@@ -485,10 +485,11 @@ those are called out explicitly below.
 - **The server knows all enums that the platform itself defines, such as `SelectionField` or
   `FormViewOption`.** It knew only 20, so `validate_code` reported correct code as an error,
   `get_object_info` answered "not found", and a new field could get a new enum of the same name.
-  They now come from the installed platform (`bin` in the packages path), shortly after the
-  server starts and again after a platform update. A wrong value such as `NoYes::Maybe` is now an
-  error. Azure gets them with the next platform pipeline run, if the packages zip contains `bin`.
-  Until then a built-in list answers, and an unknown value is only a warning.
+  They now come from the installed platform (`bin` in the packages path), shortly after the server
+  starts and after a platform update, or with the next full build when
+  `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
+  packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
+  enums are read, a built-in list answers and it is only a warning.
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the

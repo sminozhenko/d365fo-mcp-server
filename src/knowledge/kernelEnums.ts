@@ -143,8 +143,8 @@ export function describeKernelEnum(entry: KernelEnum & { installed?: boolean }):
     `# Enum: ${entry.name} (system enum)`,
     '',
     `\`${entry.name}\` is defined by the X++ runtime, not by an AOT element. There is no ` +
-    `\`AxEnum/${entry.name}.xml\` in any package, so the bridge, the symbol index and a disk ` +
-    `probe all correctly fail to find one — and there is nothing to index.`,
+    `\`AxEnum/${entry.name}.xml\` in any package, so the bridge and a disk probe ` +
+    `correctly fail to find one — and there is nothing to index.`,
     '',
     `**It is valid to reference.** \`<EnumType>${entry.name}</EnumType>\` in metadata and ` +
     `\`${entry.name}::Value\` in X++ both compile. Do NOT substitute a similarly named AOT ` +
@@ -159,7 +159,7 @@ export function describeKernelEnum(entry: KernelEnum & { installed?: boolean }):
       entry.values.map(v => `- \`${entry.name}::${v}\``).join('\n'),
       '',
       entry.installed
-        ? '_All values, from the DLLs of the installed platform version._'
+        ? '_All values of the installed platform version._'
         : '_Built-in list, not read from the installed platform version: a value may be missing._',
     );
   }

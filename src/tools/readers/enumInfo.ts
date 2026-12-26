@@ -97,7 +97,7 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
       if (formatted) return formatted;
     }
 
-    // 4. One of the platform's other enums. Last, because a few share their name with an AOT enum.
+    // 4. One of the platform's other enums. Last, because an AOT enum of the same name goes first.
     const system = systemEnumReply();
     if (system) return system;
 

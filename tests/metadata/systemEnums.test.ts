@@ -169,6 +169,40 @@ describe('system enums in the index', () => {
     expect(stored()).toEqual(before);
   });
 
+  it('reads files that are written with other attributes', () => {
+    install(
+      library(
+        SELECTION.replace(/<AxEnum [^>]*>/, '<AxEnum>').replace('<AxEnumValue>', '<AxEnumValue i:type="AxEnumValue">'),
+      ),
+    );
+    expect(refreshSystemEnums(index.db, [roots.packages])).toBe(1);
+    expect(findSystemEnum(index.db, 'ContosoSelection')?.values).toEqual(['Sum', 'Max']);
+  });
+
+  // Storing the enums that can be read would switch the built-in list off for the others.
+  it.each([
+    ['is not closed', SELECTION.replace('</AxEnum>', '')],
+    ['has no name', SELECTION.replace('<Name>ContosoSelection</Name>', '')],
+    ['has no values', axEnum('ContosoSelection')],
+    ['has a value without a name', SELECTION.replace('<Name>Sum</Name>', '')],
+  ])('stores nothing when one file %s', (_case, broken) => {
+    for (const files of [
+      [broken, axEnum('ContosoViewOption', 'Auto')],
+      [axEnum('ContosoViewOption', 'Auto'), broken],
+    ]) {
+      install(library(...files));
+      expect(() => refreshSystemEnums(index.db, [roots.packages])).toThrow('Metadata.dll');
+      expect(stored()).toEqual([]);
+    }
+    expect(check('SelectionField::Sum;')).toEqual([]);
+  });
+
+  it('accepts a name that is there twice', () => {
+    install(library(SELECTION, axEnum('CONTOSOSELECTION', 'Sum'), axEnum('ContosoViewOption', 'Auto')));
+    refreshSystemEnums(index.db, [roots.packages]);
+    expect(stored()).toHaveLength(2);
+  });
+
   it('is filled by the start-up pass, which an older index needs', async () => {
     install(OLD);
     const lines: string[] = [];
@@ -284,6 +318,17 @@ describe('get_object_info on a system enum', () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain('ContosoSelection::Max');
     expect(r.text).toContain('installed platform version');
+  });
+
+  it('gives the AOT enum when there is one of the same name', async () => {
+    install(OLD);
+    refreshSystemEnums(index.db, [roots.packages]);
+    const filePath = path.join(root, 'ContosoSelection.xml');
+    fs.writeFileSync(filePath, axEnum('ContosoSelection', 'Average'));
+    index.addSymbol({ name: 'ContosoSelection', type: 'enum', filePath, model: 'ContosoExt' } as any);
+    const r = await read('ContosoSelection');
+    expect(r.text).toContain('Average');
+    expect(r.text).not.toContain('system enum');
   });
 
   it('gives the built-in values before the DLL was read, and says so', async () => {
