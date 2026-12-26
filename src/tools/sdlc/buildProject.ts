@@ -1917,9 +1917,11 @@ async function renderFinishedBuildResult(
       mode: buildMode,
       ...(typeof duration === 'number' ? { durationSec: duration } : {}),
       errors: parsed.filter(d => d.severity === 'error').length,
-      // On a green build: the warnings the model's baseline did not know, when it has one.
+      // On a green build with a baseline: the warnings it did not know, and how many it did, or
+      // `warnings: 0` reads as a model without any.
       ...(succeeded
-        ? (warningDelta?.hadBaseline ? { warnings: warningDelta.newWarnings.length } : {})
+        ? (warningDelta?.hadBaseline
+          ? { warnings: warningDelta.newWarnings.length, knownWarnings: warningDelta.knownCount } : {})
         : { warnings: parsed.filter(d => d.severity === 'warning').length }),
       diagnostics: (succeeded ? warningDelta?.newWarnings ?? [] : parsed)
         .slice(0, STRUCTURED_LIST_CAP)

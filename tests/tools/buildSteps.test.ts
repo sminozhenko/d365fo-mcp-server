@@ -37,7 +37,19 @@ vi.mock('fs/promises', () => ({
   stat: vi.fn(async () => ({ mtimeMs: 0 })),
   rm: vi.fn(),
 }));
-vi.mock('fs', () => ({ openSync: vi.fn(() => 3), closeSync: vi.fn() }));
+vi.mock('fs', () => ({
+  openSync: vi.fn(() => 3),
+  closeSync: vi.fn(),
+  mkdirSync: vi.fn(),
+  // The warning baseline is read and written with these.
+  readFileSync: vi.fn((p: string) => {
+    if (m.files.has(p)) return m.files.get(p);
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  }),
+  writeFileSync: vi.fn((p: string, text: string) => {
+    m.files.set(p, text);
+  }),
+}));
 vi.mock('child_process', () => ({
   spawn: m.spawn,
   execFile: vi.fn((_f, _a, _o, cb) => cb(null, { stdout: '', stderr: '' })),
@@ -280,6 +292,43 @@ describe('build_d365fo_project steps in structuredContent', () => {
     for (const key of [...m.files.keys()].filter(k => k.includes('d365build_state'))) m.files.delete(key);
     expect(((await waiting) as any).structuredContent.steps).toMatchObject({ dbSync: { status: 'unconfirmed' } });
   }, 20_000);
+});
+
+describe('compiler warnings of a green build', () => {
+  const log = (...classes: string[]) =>
+    [
+      ...classes.map(
+        c => `Compile Warning: Class Method dynamics://Class/${c}/Method/run: [(8,5),(9,6)]: 'Server' is deprecated.`,
+      ),
+      'Errors: 0',
+    ].join('\n');
+  const context = { symbolIndex: { dataDir: 'C:\\data' } };
+  /** One finished build; only the warning baseline is kept for the next one. */
+  async function green(...classes: string[]): Promise<any> {
+    const run = () => buildProjectTool({ modelName: 'ContosoExt', wait: false }, context);
+    await run();
+    await finish(0, log(...classes));
+    const answer = withStructuredContent('build_d365fo_project', await run()).structuredContent;
+    for (const p of [...m.files.keys()]) if (!p.includes('warning-baseline')) m.files.delete(p);
+    return answer;
+  }
+
+  it('counts the known ones beside the new ones and lists only the new', async () => {
+    const first = await green('ContosoRentCalc', 'ContosoRentPost');
+    expect(first).not.toHaveProperty('knownWarnings'); // nothing to compare with: all are listed
+    expect(first.diagnostics).toHaveLength(2);
+
+    expect(await green('ContosoRentCalc', 'ContosoRentPost')).toMatchObject({
+      warnings: 0,
+      knownWarnings: 2,
+      diagnostics: [],
+    });
+    expect(await green('ContosoRentCalc', 'ContosoRentPost', 'ContosoRentNew')).toMatchObject({
+      warnings: 1,
+      knownWarnings: 2,
+      diagnostics: [{ object: 'ContosoRentNew' }],
+    });
+  });
 });
 
 describe('steps that fail', () => {

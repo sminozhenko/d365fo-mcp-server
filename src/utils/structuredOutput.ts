@@ -42,6 +42,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       model: STR,
       errors: INT,
       warnings: INT,
+      /** Green build: warnings that an earlier green build already had; `warnings` counts the others. */
+      knownWarnings: INT,
       diagnostics: {
         type: 'array',
         items: {
