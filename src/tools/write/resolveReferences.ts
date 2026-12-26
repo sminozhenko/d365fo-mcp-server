@@ -46,7 +46,7 @@ import {
 } from './enumValueNames.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { checkIntrinsicMember, isMemberIntrinsic } from './intrinsicMembers.js';
-import { findSystemEnum, type SystemEnum } from '../../metadata/systemEnums.js';
+import { findSystemEnum, type FoundSystemEnum } from '../../metadata/systemEnums.js';
 
 export const resolveReferencesArgsSchema = z.object({
   code: z.string().describe(
@@ -798,7 +798,7 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
   };
 
   /** The system enum `name` means, unless the AOT has a type of that name: then the index decides. */
-  const systemEnum = (name: string): SystemEnum | null =>
+  const systemEnum = (name: string): FoundSystemEnum | null =>
     lookupTypes(name).some(t => STATIC_OWNER_TYPES.has(t)) ? null : findSystemEnum(deps.db, name);
 
   const isKnownType = (name: string): boolean => {
@@ -896,6 +896,8 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // …and the class being written is not in the index yet either.
     if (selfDeclared.has(target.toLowerCase())) { verifiedCount++; continue; }
 
+    if (expected?.includes('enum') && systemEnum(target)) { verifiedCount++; continue; }
+
     const types = lookupTypes(target);
     const targetOk = expected === null
       ? (types.length > 0 || menuItemExists(deps, target))
@@ -952,31 +954,33 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // No declaredNames guard, unlike the instance path: `::` only ever applies
     // to a type, and `CustTable custTable;` differs only in the first letter's
     // case — so the guard disabled this check for the commonest code there is.
-    if (KERNEL_TYPES.has(lower)) { verifiedCount++; continue; } // no metadata for kernel statics
-    // The class being written cannot be in the index yet; its own members are
-    // checked by the compiler a moment later.
-    if (selfDeclared.has(lower)) { verifiedCount++; continue; }
-
-    const platformEnum = systemEnum(typeName);
+    // Before the kernel types: those accept any member, and here the values are known.
+    const platformEnum = selfDeclared.has(lower) ? null : systemEnum(typeName);
     if (platformEnum) {
       const start = m.index ?? 0;
       // `Some.Namespace.OrderMode::Value` names a .NET enum, not this one.
       const qualified = /\.\s*$/.test(cleaned.slice(Math.max(0, start - 40), start));
-      if (qualified || platformEnum.values.some(v => v.toLowerCase() === member.toLowerCase())) {
+      if (qualified || platformEnum.values.length === 0
+          || platformEnum.values.some(v => v.toLowerCase() === member.toLowerCase())) {
         verifiedCount++;
         continue;
       }
       violations.push({
         kind: 'unknown-enum-value',
-        severity: hasUsingDirective ? 'warning' : 'error',
+        severity: hasUsingDirective || !platformEnum.installed ? 'warning' : 'error',
         line,
         identifier: `${typeName}::${member}`,
         detail: `"${member}" is not a value of the system enum ${platformEnum.name}. ` +
           `Its values: ${platformEnum.values.join(', ')}.` +
+          (platformEnum.installed ? '' : ' This list is built in, not read from the installed platform version, so a value may be missing.') +
           (hasUsingDirective ? ' The source has a `using` directive — if it imports a .NET enum of this name, ignore this.' : ''),
       });
       continue;
     }
+    if (KERNEL_TYPES.has(lower)) { verifiedCount++; continue; } // no metadata for kernel statics
+    // The class being written cannot be in the index yet; its own members are
+    // checked by the compiler a moment later.
+    if (selfDeclared.has(lower)) { verifiedCount++; continue; }
 
     const types = lookupTypes(typeName);
     if (types.length === 0) {

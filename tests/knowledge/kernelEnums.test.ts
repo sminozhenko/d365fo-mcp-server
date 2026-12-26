@@ -60,7 +60,7 @@ describe('describeKernelEnum', () => {
     const out = describeKernelEnum('NoYes')!;
     expect(out).toContain('`NoYes::No`');
     expect(out).toContain('`NoYes::Yes`');
-    expect(out).toContain('observed rather than exhaustive');
+    expect(out).toContain('a value may be missing');
   });
 
   it('omits the values section where no usage was observed, rather than guessing', () => {

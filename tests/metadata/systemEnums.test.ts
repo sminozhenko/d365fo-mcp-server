@@ -19,12 +19,17 @@ import {
   refreshSystemEnums,
 } from '../../src/metadata/systemEnums';
 import { resolveXppReferences } from '../../src/tools/write/resolveReferences';
+import { getEnumInfoTool } from '../../src/tools/readers/enumInfo';
 import { scheduleStartupReindex } from '../../src/tools/sdlc/modelReindex';
 
 const roots = vi.hoisted(() => ({ packages: '' }));
 vi.mock('../../src/utils/configManager', async orig => ({
   ...(await orig<typeof import('../../src/utils/configManager')>()),
   getConfigManager: () => ({
+    getContext: () => null,
+    ensureLoaded: async () => undefined,
+    getCustomPackagesPath: async () => null,
+    getDevEnvironmentType: async () => 'traditional',
     getMicrosoftPackagesPath: async () => null,
     getPackagePath: () => roots.packages,
     getModelName: () => null,
@@ -89,6 +94,7 @@ describe('system enums in the index', () => {
     install(ENUM_DLL_OLD);
     expect(refreshSystemEnums(index.db, [roots.packages])).toBe(2);
     expect(findSystemEnum(index.db, 'contosoviewoption')).toEqual({
+      installed: true,
       name: 'ContosoViewOption',
       values: ['Auto', 'Details', 'Grid', 'Extra'],
     });
@@ -204,5 +210,65 @@ describe('validate_code on system enums', () => {
 
   it('still reports a name nobody defines', () => {
     expect(check('ContosoNoSuchEnum::Value;')[0].kind).toBe('unknown-type');
+  });
+
+  it('accepts enumNum and enumStr of a system enum', () => {
+    expect(check('enumNum(ContosoSelection); enumStr(ContosoSelection);')).toEqual([]);
+  });
+
+  it('leaves a class the code declares itself alone', () => {
+    expect(check('class ContosoSelection { }\nContosoSelection::construct();')).toEqual([]);
+  });
+});
+
+describe('without the enums of the installed platform', () => {
+  it('answers from the built-in list, and only warns about a value it does not have', () => {
+    expect(check('SelectionField::Sum; FormViewOption::Details; IsolationLevel::Anything;')).toEqual([]);
+    const [v] = check('SelectionField::Summ;');
+    expect(v).toMatchObject({ kind: 'unknown-enum-value', severity: 'warning' });
+    expect(v.detail).toContain('built in');
+  });
+
+  it('does so on an index without the table too', () => {
+    index.db.exec('DROP TABLE system_enums');
+    expect(findSystemEnum(index.db, 'SelectionField')).toMatchObject({ name: 'SelectionField', installed: false });
+  });
+
+  it('stops using that list once the index has the enums, but keeps the names no DLL has', () => {
+    install(ENUM_DLL_OLD);
+    refreshSystemEnums(index.db, [roots.packages]);
+    expect(findSystemEnum(index.db, 'SelectionField')).toBeNull();
+    expect(findSystemEnum(index.db, 'IsolationLevel')).toMatchObject({ installed: false });
+  });
+});
+
+describe('get_object_info on a system enum', () => {
+  const read = async (enumName: string) => {
+    const r: any = await getEnumInfoTool(
+      { method: 'tools/call', params: { name: 'x', arguments: { enumName } } } as any,
+      {
+        symbolIndex: index,
+      } as any,
+    );
+    return { text: r.content[0].text as string, isError: !!r.isError };
+  };
+
+  it('gives the values of the installed platform', async () => {
+    install(ENUM_DLL_OLD);
+    refreshSystemEnums(index.db, [roots.packages]);
+    const r = await read('ContosoSelection');
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain('ContosoSelection::Max');
+    expect(r.text).toContain('installed platform version');
+  });
+
+  it('gives the built-in values before the DLLs were read, and says so', async () => {
+    const r = await read('FormViewOption');
+    expect(r.text).toContain('FormViewOption::Details');
+    expect(r.text).toContain('Built-in list');
+  });
+
+  it('still says not found for a name nobody defines', async () => {
+    expect((await read('ContosoNoSuchEnum')).isError).toBe(true);
   });
 });

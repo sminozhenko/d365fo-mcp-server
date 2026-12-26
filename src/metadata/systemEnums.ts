@@ -8,13 +8,15 @@
  *   incremental: the start-up pass compares the DLLs with the ones last read, and reads them again
  *                when they changed (a platform update) or were never read (an older index)
  *
- * Both store through `storeSystemEnums`. A server without the DLLs (Azure) uses what the build stored.
+ * Both store through `storeSystemEnums`. A server without the DLLs (Azure) uses what the build stored,
+ * and with nothing stored the built-in lists of knowledge/kernelEnums.ts.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import type { XppSymbolIndex } from './symbolIndex.js';
 import { readPublicEnums } from './dotnetEnumReader.js';
+import { getFallbackSystemEnum, getKernelEnum } from '../knowledge/kernelEnums.js';
 
 type Db = XppSymbolIndex['db'];
 /** What a lookup needs, so that the readers' narrower database types fit too. */
@@ -125,14 +127,26 @@ export function loadExtractedSystemEnums(db: Db, metadataPath: string): number |
   return set.enums.length;
 }
 
-/** The system enum of this name (any case), or null: also when the index has none stored yet. */
-export function findSystemEnum(db: ReadableDb, name: string): SystemEnum | null {
+export interface FoundSystemEnum extends SystemEnum {
+  /** The values are those of the installed platform version. False: from a built-in list, so one may be missing. */
+  installed: boolean;
+}
+
+/**
+ * The system enum of this name (any case), or null. The index answers when it holds the platform's
+ * enums; without them the built-in lists do.
+ */
+export function findSystemEnum(db: ReadableDb, name: string): FoundSystemEnum | null {
+  let hasEnums = false;
   try {
-    const row = db.prepare('SELECT name, value_names FROM system_enums WHERE name = ?').get(name) as
+    const row = db.prepare('SELECT name, value_names FROM system_enums WHERE name = ?').get(name.trim()) as
       | { name: string; value_names: string }
       | undefined;
-    return row ? { name: row.name, values: JSON.parse(row.value_names) as string[] } : null;
+    if (row) return { name: row.name, values: JSON.parse(row.value_names) as string[], installed: true };
+    hasEnums = db.prepare('SELECT 1 FROM system_enums LIMIT 1').get() !== undefined;
   } catch {
-    return null;
+    // An index opened read-only by a newer server has no such table.
   }
+  const builtIn = (hasEnums ? undefined : getFallbackSystemEnum(name)) ?? getKernelEnum(name);
+  return builtIn ? { name: builtIn.name, values: builtIn.values ?? [], installed: false } : null;
 }

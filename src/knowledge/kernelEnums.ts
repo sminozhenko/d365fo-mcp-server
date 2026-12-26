@@ -34,7 +34,13 @@
  * against the complete set of 8,220 `AxEnum/*.xml` basenames in
  * K:\AosService\PackagesLocalDirectory (metamodel 7.0.7996.33) and is absent
  * from all of them.
+ *
+ * The index holds the complete list for the installed platform version, read from its
+ * DLLs (metadata/systemEnums.ts), and answers first. What is here is the fallback:
+ * the names below, and the list in systemEnumFallback.ts for an index without that data.
  */
+
+import { SYSTEM_ENUM_FALLBACK } from './systemEnumFallback.js';
 
 /** A kernel enum, and the value names it is used with. */
 export interface KernelEnum {
@@ -125,15 +131,31 @@ export function getKernelEnum(name: string | null | undefined): KernelEnum | und
   return name ? BY_LOWER.get(name.trim().toLowerCase()) : undefined;
 }
 
+let fallback: Map<string, KernelEnum> | undefined;
+
+/** The enum in the built-in copy of the platform's list, for an index that has not read the DLLs. */
+export function getFallbackSystemEnum(name: string): KernelEnum | undefined {
+  fallback ??= new Map(SYSTEM_ENUM_FALLBACK.trim().split(/\n(?! )/).map(entry => {
+    const [enumName, values] = entry.split(':');
+    return [enumName.toLowerCase(), { name: enumName, values: values.trim().split(/\s+/) }];
+  }));
+  return fallback.get(name.trim().toLowerCase());
+}
+
 /**
  * The answer a reader should give instead of "not found".
  *
  * States the one thing the caller has to know — there is nothing to index, and
  * references to it are valid — so the reply cannot be read as "this name is
  * wrong, go find the right one".
+ *
+ * `installed`: the values come from the installed platform's DLLs, so the list is complete.
  */
-export function describeKernelEnum(name: string): string | null {
-  const entry = getKernelEnum(name);
+export function describeKernelEnum(
+  name: string,
+  entry: KernelEnum | null | undefined = getKernelEnum(name),
+  installed = false,
+): string | null {
   if (!entry) return null;
 
   const lines = [
@@ -155,8 +177,9 @@ export function describeKernelEnum(name: string): string | null {
       '',
       entry.values.map(v => `- \`${entry.name}::${v}\``).join('\n'),
       '',
-      '_Value names as used by shipped X++ under PackagesLocalDirectory; the kernel is the ' +
-      'authority, so treat the list as observed rather than exhaustive._',
+      installed
+        ? '_All values, from the DLLs of the installed platform version._'
+        : '_Built-in list, not read from the installed platform version: a value may be missing._',
     );
   }
 
