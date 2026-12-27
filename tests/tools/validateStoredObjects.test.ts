@@ -98,7 +98,7 @@ describe('validate_code on stored objects', () => {
   it('names an AOT name it cannot find, without an index', async () => {
     const { targets, notes } = await resolveStoredTargets(['ContosoRentMissing'], { gitCandidates: [] });
     expect(targets).toHaveLength(0);
-    expect(notes[0]).toContain('not found in the symbol index');
+    expect(notes[0]).toContain('Not found in the symbol index');
   });
 
   describe('an AOT name that several objects share', () => {
@@ -139,7 +139,7 @@ describe('validate_code on stored objects', () => {
       expect(r.unchecked).toBe(1);
       expect(r.notes).toHaveLength(1);
       expect(r.notes[0]).toContain('NOT CHECKED');
-      expect(r.notes[0]).toContain('table and form');
+      expect(r.notes[0]).toContain('table, form, menu-item-display');
       expect(r.notes[0]).toContain(`{ "objectType": "table", "objectName": "${NAME}" }`);
     });
 
@@ -165,7 +165,7 @@ describe('validate_code on stored objects', () => {
       addObjects('menu-item-display', 'menu-item-action');
       const r = await resolve({ objectType: 'menu-item', objectName: NAME });
       expect(r.targets).toEqual([]);
-      expect(r.notes[0]).toContain('menu-item-display and menu-item-action');
+      expect(r.notes[0]).toContain('menu-item-display, menu-item-action');
     });
 
     it('says what the name is when the type is wrong', async () => {
@@ -177,13 +177,19 @@ describe('validate_code on stored objects', () => {
       expect(r.notes[0]).toContain('table, form');
     });
 
-    it('checks the form and names the menu item it left out', async () => {
+    it('asks also when the form shares its name only with a menu item', async () => {
       addObjects('menu-item-display', 'form');
       const r = await resolve(NAME);
-      expect(typesOf(r)).toEqual(['xml-form']);
-      expect(r.unchecked).toBe(0);
-      expect(r.notes).toHaveLength(1);
-      expect(r.notes[0]).toContain('menu-item-display');
+      expect(r.targets).toEqual([]);
+      expect(r.unchecked).toBe(1);
+      expect(r.notes[0]).toContain('form, menu-item-display');
+    });
+
+    it('needs no type when only one object has the name', async () => {
+      addObjects('menu-item-display');
+      const r = await resolve(NAME);
+      expect(r.targets).toHaveLength(1);
+      expect(r.notes).toEqual([]);
     });
 
     it('checks an object once when it is named by name, by type and by path', async () => {

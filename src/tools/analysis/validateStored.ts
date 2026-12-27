@@ -20,7 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 import { changedFilesSince, CHANGED_SINCE_PREFIX } from '../sdlc/bpChangedSince.js';
-import { SECONDARY_INDEX_TYPES, indexTypeForSpelling } from '../sdlc/bpElementTypes.js';
+import { indexTypeForSpelling } from '../sdlc/bpElementTypes.js';
 import { normalizeTargets, type RequestedTarget } from '../sdlc/requestedTargets.js';
 import { readIndexedXml, readXmlFile, symbolTypesFor } from '../../utils/indexedXmlLookup.js';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
@@ -54,40 +54,22 @@ function typesOfName(db: unknown, name: string, types: string[]): string[] {
   }
 }
 
-/**
- * The one index type an AOT name means, or why there is none. Same rule as run_bp_check: a
- * menu item, privilege, duty or role named like its form or class does not make the name
- * ambiguous; `note` then says that it was left out.
- */
-function typeOfEntry(
-  { name, type }: RequestedTarget,
-  db: unknown,
-): { type: string; note?: string } | { type?: undefined; note: string } {
+/** The one index type an AOT name means, or why there is none: unknown, another type, or shared. */
+function typeOfEntry({ name, type }: RequestedTarget, db: unknown): { type: string } | { type?: undefined; problem: string } {
   const asked = type ? symbolTypesFor(indexTypeForSpelling(type) ?? type.toLowerCase()) : LOOKUP_TYPES;
   const found = db ? typesOfName(db, name, asked) : [];
-  if (found.length === 0) {
-    const others = db && type ? typesOfName(db, name, LOOKUP_TYPES) : [];
+  if (found.length === 1) return { type: found[0] };
+  if (found.length > 1) {
     return {
-      note: others.length > 0
-        ? `${name}: NOT CHECKED. The index has no ${type} with this name, it has it as ${others.join(', ')}.`
-        : `${name}: NOT CHECKED, not found in the symbol index${type ? ` as ${type}` : ''}. Pass its file path instead.`,
+      problem: `The name is ambiguous, the index has it as ${found.join(', ')}. ` +
+        `Say which one, e.g. { "objectType": "${found[0]}", "objectName": "${name}" }.`,
     };
   }
-
-  const primary = found.filter(t => !SECONDARY_INDEX_TYPES.includes(t));
-  const candidates = primary.length > 0 ? primary : found;
-  if (candidates.length > 1) {
-    return {
-      note: `${name}: NOT CHECKED. The name is ambiguous, the index has it as ${candidates.join(' and ')}. ` +
-        `Say which one, e.g. { "objectType": "${candidates[0]}", "objectName": "${name}" }.`,
-    };
-  }
-  const leftOut = found.filter(t => t !== candidates[0]);
+  const others = db && type ? typesOfName(db, name, LOOKUP_TYPES) : [];
   return {
-    type: candidates[0],
-    note: leftOut.length > 0
-      ? `${name}: checked as ${candidates[0]}. Not included: the ${leftOut.join(', ')} with the same name.`
-      : undefined,
+    problem: others.length > 0
+      ? `The index has no ${type} with this name, it has it as ${others.join(', ')}.`
+      : `Not found in the symbol index${type ? ` as ${type}` : ''}. Pass its file path instead.`,
   };
 }
 
@@ -199,14 +181,14 @@ export async function resolveStoredTargets(
       continue;
     }
 
-    const { type, note } = typeOfEntry(requested, opts.db);
-    if (type === undefined) { miss(note); continue; }
+    const resolved = typeOfEntry(requested, opts.db);
+    if (resolved.type === undefined) { miss(`${entry}: NOT CHECKED. ${resolved.problem}`); continue; }
+    const { type } = resolved;
     const found = await readIndexedXml(opts.db, entry, [type]);
     if (!found) {
       miss(`${entry}: NOT CHECKED. The index has it as ${type}, but its XML could not be read. Pass its file path instead.`);
       continue;
     }
-    if (note) notes.add(note);
     const file = found.source === 'file' ? found.ref.localPath : null;
     add(targetFor(`${found.ref.name} (${file ?? `${type}, copy stored in the index`})`, found.xml),
       file ? path.resolve(file) : `${type}:${found.ref.name}`);
