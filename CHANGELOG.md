@@ -490,6 +490,16 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` lists the reports that use a table field, a table method, an enum, a
+  label or another report.** The cross-reference database records the table, query or class
+  behind a report, but not these uses, so a field that only a report shows looked unused,
+  and 16 reports were missing for the label `@GLS223107`. The index now stores them (new
+  table `report_references`). The reply lists the reports in their own section, with the
+  data set field and how often the design uses it, also without a cross-reference database.
+  `total` does not count them; `structuredContent` has their number as `reports`. Extract
+  the metadata again and rebuild the index to get it. Until then the reply says how many
+  reports were not searched.
+
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, even
   when the XML had a label, and could add that label file to the project. Now a new table or
