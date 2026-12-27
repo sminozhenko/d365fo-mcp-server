@@ -8,7 +8,9 @@
  *                       and verify_d365fo_project use;
  *   - a file path       an AOT XML file (absolute, or relative to the workspace);
  *   - an AOT name       looked up in the symbol index and read from its file, or from the
- *                       copy the index stored when the file is not on this machine.
+ *                       copy the index stored when the file is not on this machine. A
+ *                       table and its form often share a name: `{ objectType, objectName }`
+ *                       says which one, and a shared name without a type is not checked.
  *
  * Each object is checked with the codeType its root element implies. A class is checked
  * as X++: its declaration and method bodies are taken out of the XML, so the X++ rules see
@@ -18,7 +20,10 @@
 import fs from 'fs';
 import path from 'path';
 import { changedFilesSince, CHANGED_SINCE_PREFIX } from '../sdlc/bpChangedSince.js';
-import { readIndexedXml, readXmlFile } from '../../utils/indexedXmlLookup.js';
+import { SECONDARY_INDEX_TYPES, indexTypeForSpelling } from '../sdlc/bpElementTypes.js';
+import { normalizeTargets, type RequestedTarget } from '../sdlc/requestedTargets.js';
+import { readIndexedXml, readXmlFile, symbolTypesFor } from '../../utils/indexedXmlLookup.js';
+import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
 
 export type StoredCodeType = 'xpp' | 'xml-table' | 'xml-form' | 'xml-any' | 'xml-report';
 
@@ -32,12 +37,59 @@ export interface StoredTarget {
 /** Most objects one call checks. A change set larger than this is reported, not truncated silently. */
 export const MAX_STORED_OBJECTS = 50;
 
-/** Symbol types an AOT name is looked up under, most common first. */
+/** Symbol types an AOT name without a type is looked up under, most common first. */
 const LOOKUP_TYPES = [
   'class', 'table', 'form', 'view', 'query', 'map', 'edt', 'enum', 'report',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'security-privilege', 'security-duty', 'security-role',
 ];
+
+/** The given symbol types that have an object with this name, in the given order. */
+function typesOfName(db: unknown, name: string, types: string[]): string[] {
+  try {
+    const hits = lookupSymbolsNocase(db as DbLike, name, { types, limit: 50 });
+    return types.filter(type => hits.some(h => h.type === type));
+  } catch {
+    return []; // DB unavailable
+  }
+}
+
+/**
+ * The one index type an AOT name means, or why there is none. Same rule as run_bp_check: a
+ * menu item, privilege, duty or role named like its form or class does not make the name
+ * ambiguous; `note` then says that it was left out.
+ */
+function typeOfEntry(
+  { name, type }: RequestedTarget,
+  db: unknown,
+): { type: string; note?: string } | { type?: undefined; note: string } {
+  const asked = type ? symbolTypesFor(indexTypeForSpelling(type) ?? type.toLowerCase()) : LOOKUP_TYPES;
+  const found = db ? typesOfName(db, name, asked) : [];
+  if (found.length === 0) {
+    const others = db && type ? typesOfName(db, name, LOOKUP_TYPES) : [];
+    return {
+      note: others.length > 0
+        ? `${name}: NOT CHECKED. The index has no ${type} with this name, it has it as ${others.join(', ')}.`
+        : `${name}: NOT CHECKED, not found in the symbol index${type ? ` as ${type}` : ''}. Pass its file path instead.`,
+    };
+  }
+
+  const primary = found.filter(t => !SECONDARY_INDEX_TYPES.includes(t));
+  const candidates = primary.length > 0 ? primary : found;
+  if (candidates.length > 1) {
+    return {
+      note: `${name}: NOT CHECKED. The name is ambiguous, the index has it as ${candidates.join(' and ')}. ` +
+        `Say which one, e.g. { "objectType": "${candidates[0]}", "objectName": "${name}" }.`,
+    };
+  }
+  const leftOut = found.filter(t => t !== candidates[0]);
+  return {
+    type: candidates[0],
+    note: leftOut.length > 0
+      ? `${name}: checked as ${candidates[0]}. Not included: the ${leftOut.join(', ')} with the same name.`
+      : undefined,
+  };
+}
 
 const isPathLike = (entry: string) => /[\\/]/.test(entry) || /\.xml$/i.test(entry);
 
@@ -92,16 +144,20 @@ export interface ResolveOptions {
 
 /**
  * The objects the entries name, read and typed. `notes` says what could not be read or was
- * left out; `error` is set only when nothing can be checked at all because of a bad entry.
+ * left out, `unchecked` counts what was asked for and not checked; `error` is set only when
+ * nothing can be checked at all because of a bad entry.
  */
 export async function resolveStoredTargets(
-  entries: string[],
+  entries: unknown[],
   opts: ResolveOptions,
-): Promise<{ targets: StoredTarget[]; notes: string[]; error?: string }> {
+): Promise<{ targets: StoredTarget[]; notes: string[]; unchecked: number; error?: string }> {
   const targets: StoredTarget[] = [];
-  const notes: string[] = [];
+  const notes = new Set<string>();
+  const missed = new Set<string>();
   const seen = new Set<string>();
   let skipped = 0;
+  const result = () => ({ targets, notes: [...notes], unchecked: missed.size + skipped });
+  const miss = (note: string) => { missed.add(note); notes.add(note); };
   const add = (t: StoredTarget, key: string) => {
     const k = key.toLowerCase();
     if (seen.has(k)) return;
@@ -111,19 +167,23 @@ export async function resolveStoredTargets(
   };
 
   for (const raw of entries) {
-    const entry = String(raw ?? '').trim();
-    if (!entry) continue;
-
+    const [requested] = normalizeTargets({ objects: [raw] });
+    if (!requested) {
+      miss(`${JSON.stringify(raw)?.slice(0, 100)}: NOT CHECKED. An entry is a name, a file path, "git:<ref>" ` +
+        `or { "objectType": "table", "objectName": "CustTable" }.`);
+      continue;
+    }
+    const entry = requested.name;
     if (entry.toLowerCase().startsWith(CHANGED_SINCE_PREFIX)) {
       const ref = entry.slice(CHANGED_SINCE_PREFIX.length).trim();
       const found = await changedFilesSince(ref, opts.gitCandidates);
-      if ('error' in found) return { targets, notes, error: `Cannot check "${entry}": ${found.error}` };
+      if ('error' in found) return { ...result(), error: `Cannot check "${entry}": ${found.error}` };
       const files = found.files.filter(isAotFile);
-      if (files.length === 0) notes.push(`No AOT object differs from ${ref}.`);
+      if (files.length === 0) notes.add(`No AOT object differs from ${ref}.`);
       for (const file of files) {
         const xml = await readXmlFile(file);
-        if (xml === null) { notes.push(`${path.relative(found.repo, file)}: could not be read.`); continue; }
-        add(targetFor(`${path.basename(file, '.xml')} (${path.relative(found.repo, file)})`, xml), file);
+        if (xml === null) { miss(`${path.relative(found.repo, file)}: could not be read.`); continue; }
+        add(targetFor(`${path.basename(file, '.xml')} (${path.relative(found.repo, file)})`, xml), path.resolve(file));
       }
       continue;
     }
@@ -132,25 +192,29 @@ export async function resolveStoredTargets(
       const file = path.isAbsolute(entry) ? entry : path.resolve(opts.baseDir ?? process.cwd(), entry);
       // Only AOT files are read. Any other path would make validate_code a reader of every file
       // the server can open, and it is published in read-only (remote) mode too.
-      if (!isAotFile(file)) { notes.push(`${entry}: not an AOT file (<Model>/Ax<Kind>/<Name>.xml), not read.`); continue; }
+      if (!isAotFile(file)) { miss(`${entry}: not an AOT file (<Model>/Ax<Kind>/<Name>.xml), not read.`); continue; }
       const xml = fs.existsSync(file) ? await readXmlFile(file) : null;
-      if (xml === null) { notes.push(`${entry}: no readable file there.`); continue; }
-      add(targetFor(`${path.basename(file, '.xml')} (${entry})`, xml), file);
+      if (xml === null) { miss(`${entry}: no readable file there.`); continue; }
+      add(targetFor(`${path.basename(file, '.xml')} (${entry})`, xml), path.resolve(file));
       continue;
     }
 
-    const found = opts.db ? await readIndexedXml(opts.db, entry, LOOKUP_TYPES) : null;
+    const { type, note } = typeOfEntry(requested, opts.db);
+    if (type === undefined) { miss(note); continue; }
+    const found = await readIndexedXml(opts.db, entry, [type]);
     if (!found) {
-      notes.push(`${entry}: not found in the symbol index. Pass its file path instead.`);
+      miss(`${entry}: NOT CHECKED. The index has it as ${type}, but its XML could not be read. Pass its file path instead.`);
       continue;
     }
-    const where = found.source === 'stored' ? 'copy stored in the index' : (found.ref.localPath ?? 'index');
-    add(targetFor(`${found.ref.name} (${where})`, found.xml), `${found.ref.name}`);
+    if (note) notes.add(note);
+    const file = found.source === 'file' ? found.ref.localPath : null;
+    add(targetFor(`${found.ref.name} (${file ?? `${type}, copy stored in the index`})`, found.xml),
+      file ? path.resolve(file) : `${type}:${found.ref.name}`);
   }
 
   if (skipped > 0) {
-    notes.push(`${skipped} more object(s) were not checked: one call checks at most ${MAX_STORED_OBJECTS}. ` +
+    notes.add(`${skipped} more object(s) were not checked: one call checks at most ${MAX_STORED_OBJECTS}. ` +
       `Pass them in a second call.`);
   }
-  return { targets, notes };
+  return result();
 }
