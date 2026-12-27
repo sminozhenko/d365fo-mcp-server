@@ -20,8 +20,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 
 export interface EnumValueSet {
   /** Lower-cased value names from the enum and every indexed extension of it. */
