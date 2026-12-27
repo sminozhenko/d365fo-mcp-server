@@ -495,9 +495,9 @@ those are called out explicitly below.
   cross-reference database does not record them, so the answer was 0 or a total that was too
   low. They now have their own section and a line under the total, read from the method
   source in the symbol index; before an answer of 0 the files of the custom models are read
-  too. Attributes on a class itself are not in the index, and the reply says so. Without
-  `index.methodSourceFts` a label of a standard label file takes a few seconds more. No
-  reindex needed.
+  too. Attributes on a class itself and report designs are not in the index, and the reply
+  says so. Without `index.methodSourceFts` a label of a standard label file takes a few
+  seconds more. No reindex needed.
 
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, even

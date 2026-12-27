@@ -170,7 +170,9 @@ export function findUnrecordedLabelUses(
 
 /** What the search could not see. */
 function blindSpots(found: UnrecordedLabelUses): string {
-  return `attributes on a class itself${found.hasFormCode ? '' : ' and code in forms (rebuild the index to add it)'}`;
+  return found.hasFormCode
+    ? 'attributes on a class itself and report designs'
+    : 'attributes on a class itself, report designs and code in forms (rebuild the index to add it)';
 }
 
 /**

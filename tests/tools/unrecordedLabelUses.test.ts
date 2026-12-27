@@ -223,7 +223,7 @@ describe('find_references for a label', () => {
   it('says what it searched when there are no further uses', async () => {
     const text = (await ask(makeIndex(), { targetName: '@SYS1' }, RECORDED)).content[0].text;
     expect(text).toContain('No further use in literalStr() or in an attribute');
-    expect(text).toContain('attributes on a class itself');
+    expect(text).toContain('attributes on a class itself and report designs');
   });
 
   it('counts code uses without listing them when only metadata is asked for', async () => {
