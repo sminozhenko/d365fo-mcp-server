@@ -454,6 +454,14 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
+  file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
+  of its methods. It now returns the declaration and, for each of its own methods, the
+  signature, line range and size. Read the methods with `{"method": …, "include": "source"}`,
+  or the exact XML with `startLine`/`endLine`; add `"full": true` to get the whole file as
+  before. Smaller classes, classes with one or two methods and all other object types are
+  returned as before.
+
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one
   compact line before the details, and an untyped `search` ranks objects above fields and
   methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted
@@ -490,11 +498,34 @@ those are called out explicitly below.
   `reportDesigns`. Extract the metadata again and rebuild the index to get it. Until then
   the reply says how many reports were not searched.
 
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, even
+  when the XML had a label, and could add that label file to the project. Now a new table or
+  enum without a label gets one made from its name, also with `xmlContent`, and it is written
+  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
+  `properties.label` is used when the XML of a table or enum has no label.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
   advice that collecting the result does not restart the AOS again was missing. The state
   is now read at least once, however short the window.
+
+- **`build_d365fo_project` says in `structuredContent` how the steps after the compile ended.**
+  Claude Code hands the model that part instead of the text, so an agent that asked for
+  `dbSync`, `bpCheck` or `xref` could not tell whether they ran. The new field `steps` has
+  an entry per step asked for, also for `deploy` and `restartAos`: `"ok"`, or an object
+  with `status` (`ok`, `findings`, `failed`, `notRun`, `unconfirmed`) and what to act on.
+  `bpCheck` lists the first 20 findings (with a baseline: the new ones, plus the counts
+  `newFindings` and `knownFindings`), `dbSync: true` the tables it synced, a failed step
+  the reason and, when there is one, its log file. A failed sync or deployment is now also
+  in the first line of the reply, which said "✅ Build succeeded".
+
+- **`build_d365fo_project` gives the number of known compiler warnings in
+  `structuredContent`.** On a green build `warnings` counts only those that no earlier green
+  build had. The known ones were counted only in the text, so an agent that reads
+  `structuredContent` took `"warnings": 0` for a model without warnings. The new field
+  `knownWarnings` has their number.
 
 - **`find_references` no longer has its reply cut short under a count of rows it never
   sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
@@ -516,6 +547,14 @@ those are called out explicitly below.
   `totalAtMost`, and `from` on each xref row. The rows are sized so that
   `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
   lists fewer than before.
+
+- **`find_references` lists each caller once in `structuredContent`, with all its lines.**
+  With the cross-reference database every reference was a row of its own, so a method that
+  reads a field on five lines repeated its caller, path and model five times. An entry of
+  `references` now has `uses`, the lines by reference type (`{"field-access": [42, 57],
+  "call": [88]}`), instead of `line` and `referenceType`; references without a line (metadata)
+  keep `referenceType`. `limit`, `total` and `listed` still count references. The rows take
+  fewer characters, so a large `limit` lists more of them; the text keeps its form.
 
 - **`find_references` reports the real total for a label with more than 500 references.** It
   gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
@@ -567,6 +606,17 @@ those are called out explicitly below.
   server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
   it. If another process keeps the index locked for 30 s, the start fails and says why.
 
+- **Tools can open the files of custom models after a full index build.** A full build stores
+  those paths relative to the packages folder. Several tools opened them as they are, could
+  not read the file and did not say so. Now `labels(action="list")` with `audit=true` counts
+  the labels used in all indexed files of the custom models, and `validate_code` reports a
+  wrong value of a custom enum, or of a standard enum that a custom model extends.
+  `run_bp_check` says when a model was built before the object changed, a new table field
+  gets the EDT its model already uses for that name, and a data entity outside data
+  management no longer causes a duplicate label note. Without the C# bridge,
+  `find_references`, class reads and method signatures also use the file. The class resource
+  returns the source. No re-index needed.
+
 - **Overwriting an existing table or menu item with `xmlContent` no longer changes
   properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
   the best-practice defaults of a new object: `OperationalDomain`, a
@@ -601,6 +651,14 @@ those are called out explicitly below.
   that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
   DPs without a getter are still reported.
 
+- **The server knows all enums that the platform itself defines, such as `SelectionField` or
+  `FormViewOption`.** It knew only 20, so `validate_code` reported correct code as an error,
+  `get_object_info` answered "not found", and a new field could get a new enum of the same name.
+  They now come from the installed platform (`bin` in the packages path), shortly after the server
+  starts and after a platform update, or with the next full build when
+  `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
+  packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
+  enums are read, a built-in list answers and it is only a warning.
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
   call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
@@ -692,10 +750,24 @@ those are called out explicitly below.
   create reported that no project exists. The match is now case-insensitive, as Windows file
   names are.
 
+- **`validate_code` no longer checks the wrong object when several share a name.** For a name in
+  `objects` only the first index row was read, so a changed table could be reported as "no
+  findings" when only its form was checked. An entry can now be `{objectType, objectName}` (the
+  type was ignored before). A name that several objects share, for example a form and its menu
+  item, is not checked without a type, and the answer lists the types to choose from. The answer
+  no longer starts with ✅ when something you asked for was not checked. `run_bp_check` now also
+  takes type spellings like `AxTable` and `data_entity`.
+
 - **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
   matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
   was reported as a deprecated call. It now matches code only, like the other select rules.
 
+- **`validate_code` accepts a class constant or static field used as `Class::Name`.** It looked
+  the name up among the methods only and reported valid code as the error "Static method not
+  found", which also refused the write with `GROUNDING_ENFORCE=true`. It now reads the class
+  declaration, with its parent classes and extensions, from the copy in the index or from the
+  file. A misspelled constant is still an error and names the closest one. When no declaration
+  can be read, it is a warning that does not refuse the write. No re-index needed.
 - **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
   looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
   provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
@@ -849,6 +921,15 @@ those are called out explicitly below.
   said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
+
+- **`d365fo_file(action="modify")` no longer leaves `.xml.backup-…` files in the packages
+  folder.** Outside git, where `undo` cannot revert a modify, the server copies the file
+  before each operation. The copy lay next to the metadata file, so TFVC listed every one as
+  a pending add and they had to be deleted before a check-in. Copies, also those asked for
+  with `createBackup=true`, now go to `backups/<Package>/<Model>/Ax<Type>` beside the index
+  database (`index.dbPath`), and the reply still gives the path. The server deletes copies
+  there that are older than 30 days. Files that earlier versions left in the packages folder
+  are not touched: delete them yourself when you no longer need them.
 
 ### Dependencies
 
