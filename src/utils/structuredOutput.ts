@@ -79,6 +79,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       totalIsLowerBound: BOOL,
       /** With a lower bound: the most references there can be, when that is known. */
       totalAtMost: INT,
+      /** For a label: reports that use it in their design. `total` counts them only when the database has no reference. */
+      reportDesigns: INT,
       source: STR,
       listed: INT,
       bySide: {

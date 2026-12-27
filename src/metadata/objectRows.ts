@@ -12,6 +12,7 @@ import type { Statement } from '../database/sqlite.js';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
+import type { LabelUse } from './reportLabels.js';
 
 /** What the writers need of the symbol index. */
 export interface ObjectRowStore {
@@ -104,6 +105,26 @@ function writeClass(w: RowWriter): void {
     typicalUsages: json(method.typicalUsages),
     relatedMethods: json(method.relatedMethods),
   }));
+}
+
+/** The labels an object uses in places the cross-reference database does not record. */
+function writeLabelUses(w: RowWriter): void {
+  const { type, name, model, data } = w.input;
+  // JSON from an older extract: no row, so the object counts as not read.
+  if (!Array.isArray(data.labelUses)) return;
+  // An object without such a label gets one row with an empty label: it was read.
+  const uses: LabelUse[] = data.labelUses.length > 0 ? data.labelUses : [{ label: '', place: '', uses: 0 }];
+  for (const use of uses) {
+    w.row(
+      'INSERT INTO label_uses (label, object_type, object_name, place, uses, model) VALUES (?, ?, ?, ?, ?, ?)',
+      use.label,
+      type,
+      name,
+      use.place,
+      use.uses,
+      model,
+    );
+  }
 }
 
 const WRITE_MAP_BINDING = `
@@ -414,7 +435,10 @@ const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
   view: writeView,
   edt: writeEdt,
   enum: w => w.symbol({}),
-  report: w => w.symbol({}),
+  report: w => {
+    w.symbol({});
+    writeLabelUses(w);
+  },
   query: w => w.symbol({ description: w.input.data.title || w.input.data.label }),
   'security-privilege': writePrivilege,
   'security-duty': writeDuty,
@@ -490,6 +514,8 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
     const extensionType = type === 'class' ? 'class-extension' : type;
     removed += remove('extension_metadata', 'extension_name = ? AND extension_type = ?', name, extensionType);
   }
+  // By type too: objects of different kinds can share a name.
+  if (type === 'report') removed += remove('label_uses', 'object_name = ? AND object_type = ?', name, type);
   if (type.startsWith('menu-item-') && !isExtensionType(type)) {
     // Up to 1.28 a re-index stored the long type here.
     removed += remove(

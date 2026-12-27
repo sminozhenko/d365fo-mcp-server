@@ -482,6 +482,14 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` for a label also lists the reports that use it in their design.** The
+  cross-reference database does not record a label in an expression such as
+  `=Labels!@GLS223107`, so 16 reports were missing for that label. The index now stores
+  these labels (new table `label_uses`). The reply lists the reports in their own section,
+  also without a cross-reference database, and `structuredContent` has their number as
+  `reportDesigns`. Extract the metadata again and rebuild the index to get it. Until then
+  the reply says how many reports were not searched.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the

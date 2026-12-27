@@ -27,6 +27,7 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
+import { findReportDesignUses, REPORT_TOTAL_CHARS, reportDesignText, withReportTotal } from './reportDesignLabels.js';
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
@@ -550,15 +551,25 @@ async function findReferencesCore(
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
       const gap = coverageGapText(await getXrefCoverage(xref, symbolIndex?.getReadDb?.()), null, targetName, limit, false);
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(gap));
-      if (outcome.status === 'ok') return appendText(outcome.result, gap);
+      // The database does not record a label in the design of a report.
+      const reports = findReportDesignUses(symbolIndex?.getReadDb?.(), targetName);
+      const more = reportDesignText(reports, referencedFrom, limit) + gap;
+      const outcome = await tryBridgeReferences(
+        xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(more) - REPORT_TOTAL_CHARS);
+      if (outcome.status === 'ok') return appendText(withReportTotal(outcome.result, reports, referencedFrom), more);
+      if (outcome.status === 'empty' && reports?.uses.length && referencedFrom !== 'code') {
+        return { content: [{ type: 'text', text:
+          `# References to label \`${targetName}\`\n\n**Total References Found:** ${reports.uses.length}\n` +
+          `_Source: symbol index (${sourceLabel} has none)_\n${more}` }],
+        structuredContent: { target: targetName, searched: true, total: reports.uses.length, reportDesigns: reports.uses.length } };
+      }
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
           `# References to label \`${targetName}\`\n\n**Total References Found:** 0\n` +
           `_Source: ${sourceLabel}_\n\n` +
           `No references found. Verify the label id is written exactly as stored — ` +
           `\`@WAX2194\` (old format) or \`@LabelFile:LabelId\` (new format, e.g. \`@ApplicationPlatform:AbortButtonText\`). ` +
-          `Use labels(action="search") to find the exact id from label text.\n${gap}` }] };
+          `Use labels(action="search") to find the exact id from label text.\n${more}` }] };
       }
       // error / unavailable — label where-used needs the xref DB. The name-only
       // FTS scan can't see declarative metadata references, so don't fake a
@@ -575,7 +586,8 @@ async function findReferencesCore(
         const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
         if (scan && scan.filesRead > 0) {
           return { content: [{ type: 'text', text:
-            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') +
+            reportDesignText(reports, referencedFrom, limit, scan.models) }] };
         }
       }
       return { content: [{ type: 'text', text:
@@ -586,7 +598,7 @@ async function findReferencesCore(
         `Unlike code symbols, label references live mostly in declarative metadata (form captions, ` +
         `field/EDT labels, menu-item captions, …) that is not in the text index — so there is no ` +
         `reliable fallback.\n` +
-        (advice ? `\n${advice}\n` : '') }], isError: outcome.status === 'error' };
+        (advice ? `\n${advice}\n` : '') + reportDesignText(reports, referencedFrom, limit) }], isError: outcome.status === 'error' };
     }
 
     // Target shape: AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"),
