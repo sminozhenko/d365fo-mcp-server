@@ -54,6 +54,16 @@ Where and how:
 - Write the entry before you report the change as done, and update it if the scope of the change
   shifts during review.
 
+## Opening a file whose path comes from the symbol index
+
+`file_path` can be relative to the packages folder
+(`ContosoExt/ContosoExt/AxEnum/ContosoStatus.xml`): a full build stores custom models that
+way, while a re-index of one file stores the full path. Never open it as it is. Resolve it
+with `resolveIndexedFilePath` (`src/utils/packagesRoot.ts`), or read the object with
+`readIndexedXml` (`src/utils/indexedXmlLookup.ts`). A file that cannot be read means
+"unknown", not "nothing found". Test with a relative path, as in
+`tests/tools/relativeIndexedPaths.test.ts`.
+
 ## Adding an object kind, or a stored value, to the symbol index
 
 A full build and a re-index of one file must store the same rows, so both go through
