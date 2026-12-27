@@ -27,6 +27,13 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
+import {
+  findUnrecordedLabelUses,
+  labelAnswerWithoutDatabaseRows,
+  UNRECORDED_TOTAL_CHARS,
+  unrecordedLabelUsesText,
+  withUnrecordedUses,
+} from './unrecordedLabelUses.js';
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
@@ -550,15 +557,20 @@ async function findReferencesCore(
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
       const gap = coverageGapText(await getXrefCoverage(xref, symbolIndex?.getReadDb?.()), null, targetName, limit, false);
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(gap));
-      if (outcome.status === 'ok') return appendText(outcome.result, gap);
+      // The database does not record every use of a label: the rest comes from the method source
+      // in the index, so neither a total nor a 0 stands without it.
+      const hasDatabase = xref?.isReady === true && xref.xrefAvailable;
+      const unrecorded = hasDatabase
+        ? findUnrecordedLabelUses(symbolIndex, targetName, methodSourceFtsReady(symbolIndex?.getReadDb?.()))
+        : null;
+      const more = (hasDatabase ? unrecordedLabelUsesText(unrecorded, referencedFrom, limit) : '') + gap;
+      const outcome = await tryBridgeReferences(
+        xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(more) - UNRECORDED_TOTAL_CHARS);
+      if (outcome.status === 'ok') return appendText(withUnrecordedUses(outcome.result, unrecorded, referencedFrom), more);
       if (outcome.status === 'empty') {
-        return { content: [{ type: 'text', text:
-          `# References to label \`${targetName}\`\n\n**Total References Found:** 0\n` +
-          `_Source: ${sourceLabel}_\n\n` +
-          `No references found. Verify the label id is written exactly as stored — ` +
-          `\`@WAX2194\` (old format) or \`@LabelFile:LabelId\` (new format, e.g. \`@ApplicationPlatform:AbortButtonText\`). ` +
-          `Use labels(action="search") to find the exact id from label text.\n${gap}` }] };
+        const text = await labelAnswerWithoutDatabaseRows(symbolIndex as any, targetName, unrecorded,
+          { referencedFrom, limit, readFiles: scope !== 'standard', sourceLabel });
+        return { content: [{ type: 'text', text: text + gap }] };
       }
       // error / unavailable — label where-used needs the xref DB. The name-only
       // FTS scan can't see declarative metadata references, so don't fake a

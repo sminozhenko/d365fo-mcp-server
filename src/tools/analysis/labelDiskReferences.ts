@@ -7,6 +7,9 @@
  * files are on disk: this module reads every file the index holds for the custom models
  * and looks for the label id as a whole token. Standard models are not read (hundreds of
  * thousands of files), so the answer says it is partial.
+ *
+ * It also runs when the database has no reference to a label: it does not record every
+ * use (unrecordedLabelUses.ts), and an answer of 0 is read as "this label can be deleted".
  */
 import * as fs from 'fs/promises';
 import path from 'path';
@@ -51,11 +54,16 @@ export function labelTokenRegex(token: string): RegExp {
   return new RegExp(`${escaped}(?![A-Za-z0-9_])`, 'gi');
 }
 
+/** A source line as a reply shows it: trimmed, at most 120 characters. */
+export function shortLine(line: string): string {
+  const text = line.trim();
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
 function placeOf(line: string): string {
   const element = /^\s*<([A-Za-z_][\w.]*)[^>]*>[^<]*<\/\1>\s*$/.exec(line);
   if (element) return element[1];
-  const text = line.trim();
-  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+  return shortLine(line);
 }
 
 /** Count and locate the token in one file's text. Exported for tests. */
@@ -74,7 +82,7 @@ export function findLabelInText(text: string, token: string): { count: number; p
   return { count, places };
 }
 
-interface FileSource {
+export interface LabelFileSource {
   getCustomModels?: () => string[];
   getModelFilePaths?: (model: string) => string[];
 }
@@ -85,7 +93,7 @@ interface FileSource {
  */
 export async function scanLabelReferencesOnDisk(
   target: string,
-  symbolIndex: FileSource | undefined,
+  symbolIndex: LabelFileSource | undefined,
   models?: string[],
   maxFiles = LABEL_DISK_SCAN_MAX_FILES,
   /** Packages roots for package-relative paths; the detected roots when omitted (tests pass their own). */
@@ -140,18 +148,26 @@ export async function scanLabelReferencesOnDisk(
   return { models: modelList, filesRead, truncated, hits };
 }
 
-/** The markdown answer for a scan that read at least one file. */
-export function renderLabelDiskScan(target: string, scan: LabelDiskScan, limit: number, why: string): string {
+/**
+ * The markdown answer for a scan that read at least one file. `why`: why the files were read.
+ * `databaseHasNone`: the cross-reference database was searched first and has no reference, so
+ * the answer covers more than these files.
+ */
+export function renderLabelDiskScan(
+  target: string, scan: LabelDiskScan, limit: number, why: string, databaseHasNone = false,
+): string {
   const total = scan.hits.reduce((n, h) => n + h.count, 0);
+  const files = `${scan.filesRead} files${scan.truncated ? `, stopped at ${LABEL_DISK_SCAN_MAX_FILES}` : ''}`;
   const lines = [
     `# References to label \`${target}\``,
     '',
     `**Total References Found:** ${total} in ${scan.hits.length} object(s)`,
-    `_Source: the metadata files of the custom models on disk (no cross-reference database)_`,
+    `_Source: the metadata files of the custom models on disk (${databaseHasNone ? 'the' : 'no'} cross-reference database${databaseHasNone ? ' has none' : ''})_`,
     '',
-    `> ⚠️ Partial answer: only the files of these models were read: ${scan.models.join(', ') || '(none)'}` +
-      ` (${scan.filesRead} files${scan.truncated ? `, stopped at ${LABEL_DISK_SCAN_MAX_FILES}` : ''}).` +
-      ` Standard models are not searched. ${why}`,
+    databaseHasNone
+      ? `> ${why} (${files} read)`
+      : `> ⚠️ Partial answer: only the files of these models were read: ${scan.models.join(', ') || '(none)'} (${files}).` +
+        ` Standard models are not searched. ${why}`,
     '',
   ];
   if (scan.hits.length === 0) {

@@ -79,6 +79,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       totalIsLowerBound: BOOL,
       /** With a lower bound: the most references there can be, when that is known. */
       totalAtMost: INT,
+      /** Label uses the cross-reference database does not record; not part of `total`. */
+      unrecordedUses: INT,
       source: STR,
       listed: INT,
       bySide: {

@@ -482,6 +482,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` no longer reports a label as unused when it is used only in
+  `literalStr()` or in an attribute, and lists these uses for every label.** The
+  cross-reference database does not record them, so the answer was 0 or a total that was too
+  low. They now have their own section and a line under the total, read from the method
+  source in the symbol index; before an answer of 0 the files of the custom models are read
+  too. Attributes on a class itself are not in the index, and the reply says so. Without
+  `index.methodSourceFts` a label of a standard label file takes a few seconds more. No
+  reindex needed.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
