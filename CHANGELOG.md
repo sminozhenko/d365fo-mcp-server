@@ -568,7 +568,7 @@ those are called out explicitly below.
   gets the EDT its model already uses for that name, and a data entity outside data
   management no longer causes a duplicate label note. Without the C# bridge,
   `find_references`, class reads and method signatures also use the file. The class resource
-  and the `xpp_explain_class` prompt return the source. No re-index needed.
+  returns the source. No re-index needed.
 
 - **Overwriting an existing table or menu item with `xmlContent` no longer changes
   properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
