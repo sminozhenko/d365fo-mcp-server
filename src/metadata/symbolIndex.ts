@@ -1062,21 +1062,21 @@ export class XppSymbolIndex {
       CREATE INDEX IF NOT EXISTS idx_md_model ON macro_defines(model);
     `);
 
-    // Labels in places the cross-reference database does not record (report designs).
-    // An object that was read and has none keeps one row with an empty label.
+    // AxReport → the fields, table methods, enums, labels and reports it uses
+    // (reportReferences.ts). A report that was read and uses none keeps one empty row.
     this.db.exec(`
-      CREATE TABLE IF NOT EXISTS label_uses (
+      CREATE TABLE IF NOT EXISTS report_references (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        label TEXT NOT NULL,
-        object_type TEXT NOT NULL,
-        object_name TEXT NOT NULL,
+        report_name TEXT NOT NULL,
+        target_kind TEXT NOT NULL,
+        target TEXT NOT NULL,
         place TEXT NOT NULL,
-        uses INTEGER NOT NULL,
+        uses INTEGER,
         model TEXT NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS idx_lu_label ON label_uses(label COLLATE NOCASE);
-      CREATE INDEX IF NOT EXISTS idx_lu_object ON label_uses(object_type, object_name);
-      CREATE INDEX IF NOT EXISTS idx_lu_model ON label_uses(model);
+      CREATE INDEX IF NOT EXISTS idx_rr_target ON report_references(target COLLATE NOCASE);
+      CREATE INDEX IF NOT EXISTS idx_rr_report ON report_references(report_name, model);
+      CREATE INDEX IF NOT EXISTS idx_rr_model ON report_references(model);
     `);
 
     if (!this.deferFilePathIndexes) {
@@ -3893,7 +3893,7 @@ export class XppSymbolIndex {
     this.db.exec('DELETE FROM map_mappings');
     this.db.exec('DELETE FROM security_policies');
     this.db.exec('DELETE FROM macro_defines');
-    this.db.exec('DELETE FROM label_uses');
+    this.db.exec('DELETE FROM report_references');
     this.db.exec('DELETE FROM event_handlers');
     this.db.exec('DELETE FROM property_stats');
     this.vacuum();
@@ -3938,7 +3938,7 @@ export class XppSymbolIndex {
       this.db.prepare(`DELETE FROM map_mappings WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM security_policies WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM macro_defines WHERE model IN (${placeholders})`).run(...modelNames);
-      this.db.prepare(`DELETE FROM label_uses WHERE model IN (${placeholders})`).run(...modelNames);
+      this.db.prepare(`DELETE FROM report_references WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM event_handlers WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM property_stats WHERE model IN (${placeholders})`).run(...modelNames);
     });

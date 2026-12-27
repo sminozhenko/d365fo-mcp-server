@@ -5,7 +5,7 @@ import { parseLabelFile } from '../../metadata/labelParser.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbol } from '../../metadata/types.js';
 import { clearObjectRows, clearOrphanedRows, writeObjectRows } from '../../metadata/objectRows.js';
-import { reportLabelUses } from '../../metadata/reportLabels.js';
+import { reportReferences } from '../../metadata/reportReferences.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
@@ -367,8 +367,8 @@ async function parseObjectFile(
   const simpleKind = simpleKindForType(type);
   if (simpleKind) return xml ? parseSimpleObjectXml(xml, simpleKind) : null;
 
-  // Not readable: no labels known, which is not the same as none.
-  if (type === 'report') return xml ? { labelUses: reportLabelUses(xml) } : {};
+  // Not readable: nothing is known about it, which is not the same as nothing used.
+  if (type === 'report') return xml ? { reportReferences: reportReferences(xml) } : {};
 
   const result = await readObjectFile(type, filePath, model);
   if (!result) return {}; // No reader: indexed by name alone.

@@ -12,7 +12,6 @@ import type { Statement } from '../database/sqlite.js';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
-import type { LabelUse } from './reportLabels.js';
 
 /** What the writers need of the symbol index. */
 export interface ObjectRowStore {
@@ -107,21 +106,23 @@ function writeClass(w: RowWriter): void {
   }));
 }
 
-/** The labels an object uses in places the cross-reference database does not record. */
-function writeLabelUses(w: RowWriter): void {
-  const { type, name, model, data } = w.input;
-  // JSON from an older extract: no row, so the object counts as not read.
-  if (!Array.isArray(data.labelUses)) return;
-  // An object without such a label gets one row with an empty label: it was read.
-  const uses: LabelUse[] = data.labelUses.length > 0 ? data.labelUses : [{ label: '', place: '', uses: 0 }];
-  for (const use of uses) {
+/** What the report uses and the cross-reference database does not record. */
+function writeReport(w: RowWriter): void {
+  const { name, model, data } = w.input;
+  w.symbol({});
+  // JSON from an older extract, or a file that could not be read: no row, so the report
+  // counts as not read.
+  if (!Array.isArray(data.reportReferences)) return;
+  // A report that uses nothing of the kind gets one row without a target: it was read.
+  const references = data.reportReferences.length > 0 ? data.reportReferences : [{ kind: '', target: '', place: '' }];
+  for (const { kind, target, place, uses } of references) {
     w.row(
-      'INSERT INTO label_uses (label, object_type, object_name, place, uses, model) VALUES (?, ?, ?, ?, ?, ?)',
-      use.label,
-      type,
+      'INSERT INTO report_references (report_name, target_kind, target, place, uses, model) VALUES (?, ?, ?, ?, ?, ?)',
       name,
-      use.place,
-      use.uses,
+      kind,
+      target,
+      place,
+      uses ?? null,
       model,
     );
   }
@@ -435,10 +436,7 @@ const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
   view: writeView,
   edt: writeEdt,
   enum: w => w.symbol({}),
-  report: w => {
-    w.symbol({});
-    writeLabelUses(w);
-  },
+  report: writeReport,
   query: w => w.symbol({ description: w.input.data.title || w.input.data.label }),
   'security-privilege': writePrivilege,
   'security-duty': writeDuty,
@@ -493,6 +491,7 @@ const DETAIL_TABLES: Partial<Record<XppSymbol['type'], ReadonlyArray<readonly [t
   'service-group': [['service_group_members', 'group_name']],
   'security-policy': [['security_policies', 'policy_name']],
   macro: [['macro_defines', 'macro_name']],
+  report: [['report_references', 'report_name']],
 };
 
 /**
@@ -514,8 +513,6 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
     const extensionType = type === 'class' ? 'class-extension' : type;
     removed += remove('extension_metadata', 'extension_name = ? AND extension_type = ?', name, extensionType);
   }
-  // By type too: objects of different kinds can share a name.
-  if (type === 'report') removed += remove('label_uses', 'object_name = ? AND object_type = ?', name, type);
   if (type.startsWith('menu-item-') && !isExtensionType(type)) {
     // Up to 1.28 a re-index stored the long type here.
     removed += remove(

@@ -11,7 +11,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { fileURLToPath } from 'url';
 import { XppMetadataParser, buildClassExtensionRecord } from '../src/metadata/xmlParser.js';
-import { reportLabelUses } from '../src/metadata/reportLabels.js';
+import { reportReferences } from '../src/metadata/reportReferences.js';
 import type { XppClassInfo } from '../src/metadata/types.js';
 import { isCustomModel as checkIsCustomModel, getCustomModels } from '../src/utils/modelClassifier.js';
 import { writeExtractManifest } from '../src/utils/extractManifest.js';
@@ -1420,7 +1420,7 @@ async function extractEdts(
 
 /**
  * Extract AxReport metadata.
- * Reports are stored as lightweight stubs — name, file_path and the labels of the design.
+ * Reports are stored as lightweight stubs — name, file_path and what the report uses.
  * The get_object_info(report) reader loads the live XML on demand rather than
  * caching a full parse, so we only need enough for the symbol DB entry.
  */
@@ -1456,8 +1456,8 @@ async function extractReports(
 
       const outputFile = path.join(outputDir, `${name}.json`);
       const report = await withRaw(filePath, stub);
-      const labelUses = reportLabelUses(report.raw ?? (await fs.readFile(filePath, 'utf-8')));
-      await writeMetadataJson(outputFile, { ...report, labelUses }, isCustom, modelName);
+      const references = reportReferences(report.raw ?? (await fs.readFile(filePath, 'utf-8')));
+      await writeMetadataJson(outputFile, { ...report, reportReferences: references }, isCustom, modelName);
 
       stats.reports++;
     } catch (error) {
