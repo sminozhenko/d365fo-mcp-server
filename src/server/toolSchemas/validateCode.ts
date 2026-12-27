@@ -26,7 +26,7 @@ export const validateCodeTool = {
         objects: {
           type: 'array',
           items: { type: ['string', 'object'] },
-          description: 'Instead of code: AOT names or {objectType, objectName}, file paths or "git:<ref>" (changed objects).',
+          description: 'Instead of code: AOT names, {objectType, objectName}, paths or "git:<ref>" (changes).',
         },
         codeType: {
           type: 'string',
