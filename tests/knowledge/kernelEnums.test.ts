@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  isKernelEnum, getKernelEnum, describeKernelEnum, KERNEL_ENUM_NAMES,
+  isKernelEnum, getKernelEnum, describeSystemEnum, KERNEL_ENUM_NAMES,
 } from '../../src/knowledge/kernelEnums';
 
 describe('kernel enum membership', () => {
@@ -43,12 +43,13 @@ describe('kernel enum membership', () => {
   });
 });
 
-describe('describeKernelEnum', () => {
+describe('describeSystemEnum', () => {
   it('answers authoritatively instead of sending the caller to index a file', () => {
-    const out = describeKernelEnum(getKernelEnum('NoYes')!);
+    const out = describeSystemEnum(getKernelEnum('NoYes')!);
     expect(out).toContain('system enum');
-    // The two things that stop the loop: nothing to index, and the reference is valid.
-    expect(out).toContain('nothing to index');
+    // The two things that stop the loop: no file to look for, and the reference is valid.
+    expect(out).toContain('There is no `AxEnum/NoYes.xml` in any package');
+    expect(out).not.toContain('nothing to index');
     expect(out).toContain('<EnumType>NoYes</EnumType>');
     expect(out).toContain('NoYes::Value');
     // And the specific wrong turn it must not take.
@@ -57,14 +58,14 @@ describe('describeKernelEnum', () => {
   });
 
   it('renders observed values without claiming they are exhaustive', () => {
-    const out = describeKernelEnum(getKernelEnum('NoYes')!);
+    const out = describeSystemEnum(getKernelEnum('NoYes')!);
     expect(out).toContain('`NoYes::No`');
     expect(out).toContain('`NoYes::Yes`');
     expect(out).toContain('a value may be missing');
   });
 
   it('omits the values section where no usage was observed, rather than guessing', () => {
-    const out = describeKernelEnum(getKernelEnum('DateOrder')!);
+    const out = describeSystemEnum(getKernelEnum('DateOrder')!);
     expect(out).toContain('system enum');
     expect(out).not.toContain('## Values');
     expect(getKernelEnum('DateOrder')!.values).toBeUndefined();

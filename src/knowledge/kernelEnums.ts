@@ -132,19 +132,19 @@ export function getKernelEnum(name: string | null | undefined): KernelEnum | und
 /**
  * The answer a reader should give instead of "not found".
  *
- * States the one thing the caller has to know — there is nothing to index, and
+ * States the one thing the caller has to know — no package has a file for it, and
  * references to it are valid — so the reply cannot be read as "this name is
  * wrong, go find the right one".
  *
  * `installed`: the values are those of the installed platform version, so the list is complete.
  */
-export function describeKernelEnum(entry: KernelEnum & { installed?: boolean }): string {
+export function describeSystemEnum(entry: KernelEnum & { installed?: boolean }): string {
   const lines = [
     `# Enum: ${entry.name} (system enum)`,
     '',
     `\`${entry.name}\` is defined by the X++ runtime, not by an AOT element. There is no ` +
     `\`AxEnum/${entry.name}.xml\` in any package, so the bridge and a disk probe ` +
-    `correctly fail to find one — and there is nothing to index.`,
+    `correctly fail to find one.`,
     '',
     `**It is valid to reference.** \`<EnumType>${entry.name}</EnumType>\` in metadata and ` +
     `\`${entry.name}::Value\` in X++ both compile. Do NOT substitute a similarly named AOT ` +

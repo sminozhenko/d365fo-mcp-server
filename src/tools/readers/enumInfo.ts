@@ -14,7 +14,7 @@ import { parseStringPromise } from '../../utils/xml.js';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeEnum } from '../../bridge/bridgeAdapter.js';
 import { readEnumRawXml, buildObjectTypeMismatchMessage } from '../../utils/metadataResolver.js';
-import { describeKernelEnum, isKernelEnum } from '../../knowledge/kernelEnums.js';
+import { describeSystemEnum, isKernelEnum } from '../../knowledge/kernelEnums.js';
 import { findSystemEnum } from '../../metadata/systemEnums.js';
 import {
   resolveIndexedObject,
@@ -48,7 +48,7 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
     //    in the first place. Answered up front instead of bottoming out.
     const systemEnumReply = () => {
       const found = findSystemEnum(context.symbolIndex.getReadDb(), args.enumName);
-      return found && { content: [{ type: 'text' as const, text: describeKernelEnum(found) }] };
+      return found && { content: [{ type: 'text' as const, text: describeSystemEnum(found) }] };
     };
     const kernel = isKernelEnum(args.enumName) ? systemEnumReply() : null;
     if (kernel) return kernel;
