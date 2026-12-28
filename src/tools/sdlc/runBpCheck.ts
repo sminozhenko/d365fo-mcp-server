@@ -574,7 +574,8 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
 
 /**
  * run_bp_check's structuredContent: the counts and the findings (the new ones when a baseline
- * exists). Bounded like every structured list.
+ * exists), then the `known` ones (showKnown=true), each marked `known: true`. Bounded like every
+ * structured list; the counts are of all findings.
  */
 function structuredBp(
   model: string,
@@ -582,19 +583,22 @@ function structuredBp(
   notChecked: number,
   delta: KeyedDelta<ParsedBpFinding> | undefined,
   findings: ParsedBpFinding[],
+  known: ParsedBpFinding[] = [],
 ): Record<string, unknown> {
+  const entry = (f: ParsedBpFinding) => ({
+    ...(f.moniker ? { moniker: f.moniker } : {}),
+    path: f.path ?? f.target,
+    ...(f.severity ? { severity: f.severity } : {}),
+    ...(f.elementType ? { elementType: f.elementType } : {}),
+    ...(f.message ? { message: f.message } : {}),
+  });
   return {
     model,
     checked,
     notChecked,
     ...(delta ? { newFindings: delta.fresh.length, knownFindings: delta.knownCount } : {}),
-    findings: findings.slice(0, STRUCTURED_LIST_CAP).map(f => ({
-      ...(f.moniker ? { moniker: f.moniker } : {}),
-      path: f.path ?? f.target,
-      ...(f.severity ? { severity: f.severity } : {}),
-      ...(f.elementType ? { elementType: f.elementType } : {}),
-      ...(f.message ? { message: f.message } : {}),
-    })),
+    findings: [...findings.map(entry), ...known.map(f => ({ ...entry(f), known: true }))]
+      .slice(0, STRUCTURED_LIST_CAP),
   };
 }
 
@@ -1110,8 +1114,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
-    // showKnown=true: the findings the baseline already knew, listed with path and message too.
+    // showKnown=true: the findings the baseline already knew are listed too, in the text and in structuredContent.
     const showKnown = params?.showKnown === true || params?.showKnown === 'true';
+    const knownFindings = view && showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined;
     const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
     const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale' || skippedByXppbp
       ? cleanVerdict : '✅ BP Check: no new findings';
@@ -1152,12 +1157,12 @@ export const runBpCheckTool = async (params: any, context: any) => {
             scopeNote +
             labelNote +
             (view
-              ? `\n\n${describeBpDelta(view.delta, showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined)}`
+              ? `\n\n${describeBpDelta(view.delta, knownFindings)}`
               : `\n\n${combined || '(no output)'}` + renderFindingsSection(combined)) +
             parity.notes[0]
         }],
         structuredContent: structuredBp(modelName, 1, 0, view?.delta,
-          view ? view.delta.fresh : parseBpFindings(combined)),
+          view ? view.delta.fresh : parseBpFindings(combined), knownFindings),
       };
     }
 
@@ -1220,7 +1225,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           `\n\n${groups.join('\n\n')}`
       }],
       structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta,
-        view ? view.delta.fresh : perTarget.flat()),
+        view ? view.delta.fresh : perTarget.flat(), knownFindings),
       ...(notRunCount > 0 ? { isError: true } : {}),
     };
   } catch (error: any) {
