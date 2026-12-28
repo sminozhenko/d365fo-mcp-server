@@ -626,7 +626,8 @@ async function otherExtensionSubmenus(baseMenu: string, self: string, symbolInde
 
 /**
  * A menu extension's `parentMenuElement`, checked before anything is written: a
- * <Parent> naming no submenu fails the next build (verified on a dev VM), and the
+ * <Parent> naming no submenu failed the build on one dev VM and passed it without a
+ * message on another (compiler 7.0.8199.70), so the build is no check for it, and the
  * refusal names the submenus that do exist while the agent can still correct the
  * call. It may be a submenu of the base menu (the extension name before the first
  * dot), one this extension adds itself (the caller then nests inside it), or one
@@ -649,7 +650,7 @@ async function checkExtensionParent(
     return {
       refusal:
         `Submenu '${parent}' is not in menu '${baseMenu}', nor added by ${extensionName} or another extension ` +
-        `of it — nothing was written. A <Parent> naming no submenu fails the build.\n` +
+        `of it — nothing was written. A build can pass without reporting a <Parent> that names no submenu.\n` +
         `   Submenus: ${known.length ? known.map(fromXmlText).join(', ') : '(none — omit parentMenuElement for the top level)'}`,
     };
   }
