@@ -488,6 +488,13 @@ those are called out explicitly below.
   work on data entities with the same 50-field page as tables, every listed field carries
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
+- **The index holds menus, so `search` finds them and labels used only in a menu no longer
+  look unused.** The extraction never read the `AxMenu` folders: `search` could not find a
+  shipped menu, and `find_references` and the unused-label audit (`labels` with
+  `audit=true`) missed the labels in it. `search` now takes `menu` in `types`, and a server
+  without the metadata files can read a menu with `get_object_info(menu)`. Extract the
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them.
+
 ### Fixed
 
 - **`find_references` no longer reports a used label as unused, and lists the uses the

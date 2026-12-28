@@ -1,6 +1,9 @@
 /**
  * AOT object kinds the index holds as one row each: name, label and a short signature.
  *
+ * Menus came later, for their labels (label_uses); a menu's tree is read from its XML
+ * (get_object_info).
+ *
  * Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds
  * (category, type, approval, task, automated task) were not extracted by the full build
  * at all, so `search` could not find a shipped one, and an incremental index stored them
@@ -36,6 +39,7 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowApproval', type: 'workflow-approval', outDir: 'workflow-approvals', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowTask', type: 'workflow-task', outDir: 'workflow-tasks', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowAutomatedTask', type: 'workflow-automated-task', outDir: 'workflow-automated-tasks', signature: [{ element: 'Document', label: 'document' }] },
+  { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [] },
 ];
 
 /** The kind of an AOT folder, case-insensitive. */
