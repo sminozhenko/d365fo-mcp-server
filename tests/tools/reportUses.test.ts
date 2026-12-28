@@ -253,6 +253,15 @@ describe('find_references with reports', () => {
     expect(await data(makeIndex(['CustAging', 'Foundation']))).not.toHaveProperty('reports');
   });
 
+  it('has no number of reports for a table, a class or a class method', async () => {
+    const ix = makeIndex(['CustInvoice', 'Foundation', FIELD]);
+    for (const targetName of ['CustTrans', 'ContosoJob', 'ContosoJob.run']) {
+      const result = withStructuredContent('find_references', await ask(ix, { targetName }, RECORDED));
+      expect(result.structuredContent, targetName).toHaveProperty('total');
+      expect(result.structuredContent, targetName).not.toHaveProperty('reports');
+    }
+  });
+
   it('does not list a report twice that the search in the files found', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-uses-'));
     dirs.push(dir);

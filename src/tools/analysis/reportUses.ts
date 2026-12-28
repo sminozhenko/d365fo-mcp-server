@@ -23,8 +23,8 @@ export interface ReportUses extends Pick<ScopedList<unknown>, 'hidden' | 'hidden
   uses: Array<{ report: string; model: string; places: string[] }>;
   /** Reports the index knows but has not read, or null when it cannot tell. */
   unread: number | null;
-  /** Whether the reply says that reports were not read. */
-  mentionUnread: boolean;
+  /** False for a table, a class or a class method: report_references has no rows for those. */
+  reportsCanUse: boolean;
 }
 
 /** The rows share the reply with those of the cross-reference database. */
@@ -64,7 +64,7 @@ export function reportTarget(target: string, targetType?: string, ownerName?: st
 }
 
 export function findReportUses(db: any, target: ReportTarget): ReportUses {
-  const mentionUnread = canBeInReport(db, target);
+  const reportsCanUse = canBeInReport(db, target);
   let rows: Array<ReportReference & { report: string; model: string }>;
   let unread: number;
   try {
@@ -78,7 +78,7 @@ export function findReportUses(db: any, target: ReportTarget): ReportUses {
     unread = unreadReports(db);
   } catch {
     // An index from before report_references.
-    return { uses: [], hidden: 0, hiddenModels: [], unread: null, mentionUnread };
+    return { uses: [], hidden: 0, hiddenModels: [], unread: null, reportsCanUse };
   }
   const reports = new Map<string, ReportUses['uses'][number]>();
   for (const row of rows) {
@@ -90,7 +90,7 @@ export function findReportUses(db: any, target: ReportTarget): ReportUses {
   const { kept, hidden, hiddenModels } = applyModelScope([...reports.values()], u => u.model);
   // Custom models first: a list that is cut must not lose the caller's own reports.
   const uses = [...kept.filter(u => isCustomModel(u.model)), ...kept.filter(u => !isCustomModel(u.model))];
-  return { uses, hidden, hiddenModels, unread, mentionUnread };
+  return { uses, hidden, hiddenModels, unread, reportsCanUse };
 }
 
 function placeText({ kind, place, uses }: Pick<ReportReference, 'kind' | 'place' | 'uses'>): string {
@@ -142,7 +142,7 @@ export function reportUsesText(found: ReportUses, limit: number): string {
         '_Not recorded in the cross-reference database. Read from the report files into the symbol index._\n\n' +
         `${shown.join('\n')}\n${cut}`;
   const unread =
-    found.unread === 0 || !found.mentionUnread
+    found.unread === 0 || !found.reportsCanUse
       ? ''
       : `\n> ${found.unread ?? 'The'} report(s) were not searched: ` +
         'extract the metadata again and rebuild the index to add them.\n';
@@ -179,7 +179,10 @@ export function withReportUses(result: any, all: ReportUses, limit: number, list
   return {
     ...result,
     content: [{ ...first, text: text + section }, ...rest],
-    // Without a number, some reports were not read and none of the others uses the target.
-    ...(reports > 0 || found.unread === 0 ? { structuredContent: { ...result.structuredContent, reports } } : {}),
+    // No number when it is not known: some reports were not read, or the target is of a kind
+    // that report_references does not have.
+    ...(reports > 0 || (found.unread === 0 && found.reportsCanUse)
+      ? { structuredContent: { ...result.structuredContent, reports } }
+      : {}),
   };
 }

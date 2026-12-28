@@ -496,9 +496,10 @@ those are called out explicitly below.
   and 16 reports were missing for the label `@GLS223107`. The index now stores them (new
   table `report_references`). The reply lists the reports in their own section, with the
   data set field and how often the design uses it, also without a cross-reference database.
-  `total` does not count them; `structuredContent` has their number as `reports`. Extract
-  the metadata again and rebuild the index to get it. Until then the reply says how many
-  reports were not searched.
+  `total` does not count them; `structuredContent` has their number as `reports`, or no
+  `reports` when it is not known, as for a whole table. Extract the metadata again and
+  rebuild the index to get it. Until then the reply says how many reports were not
+  searched.
 
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, even
