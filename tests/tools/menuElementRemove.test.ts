@@ -146,7 +146,7 @@ describe('remove-menu-element', () => {
     const x = await run(menu(submenu('ContosoSetup')), 'ContosoMain', { menuElementName: 'ContosoSetup' });
     expectRefused(x, "'ContosoB' (ContosoMain.ContosoCore)");
     // A build can pass with a <Parent> that names nothing, so the reply must not promise an error.
-    expect(x.r.message).toContain('missing from the menu in the client, and a build can pass without reporting it');
+    expect(x.r.message).toContain('missing from the menu, and the build may not report it');
   });
 
   it('refuses it too when the index does not have that extension yet', async () => {

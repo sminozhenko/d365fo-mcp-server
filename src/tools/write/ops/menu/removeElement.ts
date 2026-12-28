@@ -125,8 +125,7 @@ export async function removeMenuElementFromFile(
             .slice(0, MAX_LISTED)
             .map(r => `'${fromXmlText(r.e.name)}' (${r.file})`)
             .join(', ')}. ` +
-          'Without the submenu they are missing from the menu in the client, and a build can pass without reporting it. ' +
-          'Remove those first (add them again under another submenu if they are still needed)',
+          'Without the submenu they are missing from the menu, and the build may not report it. Remove those first',
       );
     }
     const after = remaining.filter(r => same(r.e.previousSibling, entry.name));
