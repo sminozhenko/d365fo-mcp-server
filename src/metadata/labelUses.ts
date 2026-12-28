@@ -30,6 +30,9 @@ export interface LabelUse {
 /** "@SYS5209" or "@ContosoExt:Order", and nothing else. */
 const LABEL = /^@(?:\w+:[\w.-]+|[A-Za-z]+\d+)$/;
 
+/** The elements that hold a property as a name and a value. */
+const NAMED_PROPERTY = /^Ax(?:PropertyModification|FormControlExtensionProperty)$/;
+
 export function labelUses(xml: string): LabelUse[] {
   const found = new Map<string, LabelUse>();
   const add = (use: Omit<LabelUse, 'uses'>, uses = 1): void => {
@@ -60,8 +63,12 @@ export function labelUses(xml: string): LabelUse[] {
       if (!element?.leaf) continue;
       const value = xml.slice(element.contentAt, token.index).trim();
       if (closing === 'Name' && open.length > 0) open.at(-1)!.name = value;
-      else if (LABEL.test(value))
-        add({ label: value, kind: 'property', member: members().at(-1) ?? '', property: closing });
+      else if (LABEL.test(value)) {
+        const names = members();
+        // <Name>Label</Name><Value>@SYS1</Value>: the name is the property, not the member.
+        const property = (closing === 'Value' && NAMED_PROPERTY.test(open.at(-1)?.tag ?? '') && names.pop()) || closing;
+        add({ label: value, kind: 'property', member: names.at(-1) ?? '', property });
+      }
     } else if (text.startsWith('<![CDATA[') && text.includes('@')) {
       const member = members().join('.');
       for (const { label, kind } of labelsInCode(text.slice(9))) add({ label, kind, member, property: '' });
@@ -94,13 +101,14 @@ export function labelsInCode(source: string): Array<{ label: string; kind: Label
   }));
 }
 
-/** Inside `[...]` where a declaration can start: `a["@SYS1"]` is an index, not an attribute. */
+/** Inside `[...]` where a declaration can start (also after a macro line): `a["@SYS1"]` is no attribute. */
 function inAttribute(code: string, at: number): boolean {
   let depth = 0;
   for (let i = at - 1; i >= 0; i--) {
     const c = code[i];
     if (c === ']') depth++;
-    else if (c === '[' && depth-- === 0) return /(?:^|[;{}\]])\s*$/.test(code.slice(Math.max(0, i - 200), i));
+    else if (c === '[' && depth-- === 0)
+      return /(?:^|[;{}\]]|(?:^|\n)[ \t]*#[^\n]*\n)\s*$/.test(code.slice(Math.max(0, i - 200), i));
     else if (depth === 0 && (c === ';' || c === '{' || c === '}')) return false;
   }
   return false;

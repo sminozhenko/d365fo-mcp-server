@@ -13,6 +13,7 @@ import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
 import { labelUses, type LabelUse } from './labelUses.js';
+import { STORED_SOURCE_TYPES } from './symbolIndex.js';
 
 /** What the writers need of the symbol index. */
 export interface ObjectRowStore {
@@ -493,6 +494,8 @@ export function writeLabelUses(
 ): void {
   // The same file as its class, which has the rows.
   if (type === 'class-extension') return;
+  // A re-index also takes a kind that the build leaves out (a menu); its rows would go with the next build.
+  if (!STORED_SOURCE_TYPES.has(type) && !type.endsWith('-extension')) return;
   const uses = typeof xml === 'string' && xml ? labelUses(xml) : extracted;
   for (const u of uses ?? [{ label: '', kind: 'unread', member: '', property: '', uses: 0 }]) {
     run(

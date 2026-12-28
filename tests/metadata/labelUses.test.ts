@@ -19,6 +19,24 @@ describe('labelUses', () => {
     ]);
   });
 
+  it('takes the property from its name in an extension and in a control property', () => {
+    expect(
+      short(
+        '<AxTableExtension><Name>CustTable.ContosoExt</Name><FieldModifications><AxExtensionModification><Name>AccountNum</Name>' +
+          '<PropertyModifications><AxPropertyModification><Name>Label</Name><Value>@SYS1</Value></AxPropertyModification>' +
+          '</PropertyModifications></AxExtensionModification></FieldModifications><PropertyModifications><AxPropertyModification>' +
+          '<Name>Label</Name><Value>@SYS2</Value></AxPropertyModification></PropertyModifications></AxTableExtension>',
+      ),
+    ).toEqual(['property AccountNum?Label @SYS1 1', 'property ?Label @SYS2 1']);
+    expect(
+      short(
+        '<AxForm><Name>F</Name><AxFormControl><Name>Dimensions</Name><FormControlExtension><ExtensionProperties>' +
+          '<AxFormControlExtensionProperty><Name>parmControlLabelText</Name><Value>@SYS1</Value></AxFormControlExtensionProperty>' +
+          '</ExtensionProperties></FormControlExtension></AxFormControl><Item><Name>One</Name><Value>@SYS2</Value></Item></AxForm>',
+      ),
+    ).toEqual(['property Dimensions?parmControlLabelText @SYS1 1', 'property One?Value @SYS2 1']);
+  });
+
   it('counts a label once per place', () => {
     expect(short('<AxForm><Name>F</Name><Text>@SYS1</Text><Text>@sys1</Text></AxForm>')).toEqual([
       'property ?Text @SYS1 2',
@@ -61,6 +79,10 @@ describe('labelsInCode', () => {
           'void run()\n{\n    x = LITERALSTR ( "@SYS3" );\n    throw error("@SYS4");\n    y = map["@SYS5"];\n    z = literalStr(@"@SYS6");\n}',
       ),
     ).toEqual(['attribute @SYS1', 'attribute @SYS2', 'literal @SYS3', 'code @SYS4', 'code @SYS5', 'literal @SYS6']);
+  });
+
+  it('finds an attribute after a macro line', () => {
+    expect(kinds('#define.Group(\'Group\')\n[\n    Attr(#Group, "@SYS1")\n]\nclass A {}')).toEqual(['attribute @SYS1']);
   });
 
   it('finds the attribute of a member variable after code', () => {

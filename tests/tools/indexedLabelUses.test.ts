@@ -210,4 +210,22 @@ describe('what the index does not have', () => {
     expect(text).toContain('**Total References Found:** 5');
     expect(text).toContain('Model scope: 1 result');
   });
+
+  it('counts as left out only what the database does not have either', async () => {
+    vi.stubEnv('CUSTOM_MODELS', 'ContosoExt,ContosoOther');
+    vi.stubEnv('MODEL_SCOPE', 'ContosoOther');
+    const ix = makeIndex();
+    add(ix, 'table', 'ContosoRent', 'ContosoExt', '<AxTable><Name>ContosoRent</Name><Label>@SYS1</Label></AxTable>');
+    const { text } = await ask(ix, {}, [...RECORDED, 'Table/ContosoRent?Label']);
+    expect(text).toContain('Model scope: 1 result');
+  });
+
+  it('says when the index holds custom models only', async () => {
+    vi.stubEnv('CUSTOM_MODELS', 'ContosoExt');
+    const ix: any = new XppSymbolIndex(':memory:', ':memory:');
+    open.push(ix);
+    add(ix, 'class', 'ContosoFeature', 'ContosoExt', cls('ContosoFeature', 'label', 'return literalStr("@SYS1");'));
+    expect((await ask(ix, { targetName: '@SYS2' }, null)).text).toContain('custom models only');
+    expect((await ask(makeIndex(), {}, null)).text).not.toContain('custom models only');
+  });
 });

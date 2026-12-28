@@ -12,7 +12,7 @@ import type { ReferencedFrom } from '../../bridge/bridgeAdapter.js';
 import type { LabelUse, LabelUseKind } from '../../metadata/labelUses.js';
 import { LABEL_USES_META } from '../../metadata/symbolIndex.js';
 import { isCustomModel } from '../../utils/modelClassifier.js';
-import { applyModelScope, modelScopeNote, type ScopedList } from '../../utils/modelScope.js';
+import { isOutOfScope, modelScopeNote } from '../../utils/modelScope.js';
 import { normalizeLabelToken } from './labelDiskReferences.js';
 import { fitRows, MAX_ROW_CHARS, shownOf } from './replyRows.js';
 
@@ -22,8 +22,12 @@ export interface IndexedLabelUse extends Omit<LabelUse, 'label'> {
   model: string;
 }
 
-export interface IndexedLabelUses extends Pick<ScopedList<unknown>, 'hidden' | 'hiddenModels'> {
+export interface IndexedLabelUses {
   uses: IndexedLabelUse[];
+  /** Uses in custom models outside MODEL_SCOPE. */
+  hidden: IndexedLabelUse[];
+  /** False when the index holds custom models only. */
+  standardModels: boolean;
   /** Objects without XML in the index, so not read for labels, and their models. */
   unread: number;
   unreadModels: string[];
@@ -54,6 +58,14 @@ function hasObjects(db: any): boolean {
   }
 }
 
+/** Seeks one model after the other in the index on symbols.model, until one is not custom. */
+function hasStandardModel(db: any): boolean {
+  const next = db.prepare('SELECT MIN(model) AS model FROM symbols WHERE model > ?');
+  let model = next.get('')?.model;
+  while (model && isCustomModel(model)) model = next.get(model)?.model;
+  return !!model;
+}
+
 /** Every use the index has, or null when it cannot say (whyNotIndexed). */
 export function findIndexedLabelUses(db: any, target: string): IndexedLabelUses | null {
   try {
@@ -70,10 +82,12 @@ export function findIndexedLabelUses(db: any, target: string): IndexedLabelUses 
       )
       .all() as Array<{ model: string; n: number }>;
     const unread = noXml.reduce((sum, m) => sum + m.n, 0);
-    const { kept, hidden, hiddenModels } = applyModelScope(rows, r => r.model);
+    const kept = rows.filter(r => !isOutOfScope(r.model));
+    const hidden = rows.filter(r => isOutOfScope(r.model));
     // Custom models first: a list that is cut must not lose the caller's own objects.
     const uses = [...kept.filter(u => isCustomModel(u.model)), ...kept.filter(u => !isCustomModel(u.model))];
-    return { uses, hidden, hiddenModels, unread, unreadModels: noXml.map(m => m.model), notCompared: 0 };
+    const unreadModels = noXml.map(m => m.model);
+    return { uses, hidden, standardModels: hasStandardModel(db), unread, unreadModels, notCompared: 0 };
   } catch {
     return null;
   }
@@ -97,17 +111,15 @@ export function withoutRecorded(
     const property = sourcePath.includes('?') ? sourcePath.slice(sourcePath.lastIndexOf('?') + 1) : '';
     recorded.add(`${object}?${property}`.toLowerCase());
   }
-  let notCompared = 0;
-  const uses = found.uses.filter(u => {
-    // The compiler writes no reference for these.
-    if (u.kind !== 'property' && u.kind !== 'code') return true;
-    // By object for code: the database names a nested function differently than its method.
-    if (recorded.has(`${u.object}?${u.property}`.toLowerCase())) return false;
-    if (complete) return true;
-    notCompared++;
-    return false;
-  });
-  return { ...found, uses, notCompared };
+  // The compiler writes no reference for a literal, an attribute or a report expression.
+  // By object for code: the database names a nested function differently than its method.
+  const isRecorded = (u: IndexedLabelUse): boolean =>
+    (u.kind === 'property' || u.kind === 'code') && recorded.has(`${u.object}?${u.property}`.toLowerCase());
+  const isKnown = (u: IndexedLabelUse): boolean => complete || (u.kind !== 'property' && u.kind !== 'code');
+  const missing = found.uses.filter(u => !isRecorded(u));
+  const uses = missing.filter(isKnown);
+  const hidden = found.hidden.filter(u => !isRecorded(u) && isKnown(u));
+  return { ...found, uses, hidden, notCompared: missing.length - uses.length };
 }
 
 /** The uses on the side that `referencedFrom` asks for. */
@@ -134,7 +146,10 @@ function gapsText(found: IndexedLabelUses, from: ReferencedFrom): string {
         'were not searched for labels: the index has no XML of them (extracted by an older version, or shipped without source).'
       : '',
   ].filter(Boolean);
-  return notes.map(n => `\n> ${n}\n`).join('') + modelScopeNote(found);
+  return (
+    notes.map(n => `\n> ${n}\n`).join('') +
+    modelScopeNote({ hidden: found.hidden.length, hiddenModels: [...new Set(found.hidden.map(u => u.model))] })
+  );
 }
 
 /** The note when findIndexedLabelUses has no answer. */
@@ -198,7 +213,10 @@ export function labelAnswerFromIndex(
 ): { content: Array<{ type: 'text'; text: string }> } {
   const { from, limit, source, note = '', budget } = options;
   const uses = onSide(found, from);
-  const after = gapsText(found, from) + note;
+  const customOnly = found.standardModels
+    ? ''
+    : '\n> The index holds custom models only: uses in standard models are not listed.\n';
+  const after = customOnly + gapsText(found, from) + note;
   const room = Math.max(MAX_ROW_CHARS, budget - after.length - FRAME_CHARS);
   const { rows, more } = fitRows(uses.map(useText), limit, 'uses', room);
   const body =
