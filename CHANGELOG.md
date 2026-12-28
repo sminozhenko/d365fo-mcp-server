@@ -457,7 +457,23 @@ those are called out explicitly below.
   shipped menu, and `find_references` and the unused-label audit (`labels` with
   `audit=true`) missed the labels in it. `search` now takes `menu` in `types`, and a server
   without the metadata files can read a menu with `get_object_info(menu)`. Extract the
-  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them.
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them. The result
+  line of a menu also says how many submenus and items (tiles, separators and references to
+  other menus included) it has.
+
+- **`d365fo_file(action="modify")` can take an element out of a menu or menu extension.** The
+  new operation `remove-menu-element` (`menuElementName`, optional `parentMenuElement`)
+  removes a menu item, tile, menu reference, separator or empty submenu. Before, only
+  adding was possible, so removing one entry meant overwriting the whole file. It writes
+  nothing when a submenu still holds elements, also ones that another extension places
+  there, or when the element belongs to the base menu or another extension; the reply says
+  which file has it.
+
+- **`find_references` takes `targetType="menu"`.** It lists the X++ code that names the menu
+  (from the cross-reference database) and the menus and menu extensions that include it
+  (from their files). Before, no call answered which menus include a menu. For a menu item
+  the reply no longer says that the cross-reference database leaves out menus: the count
+  can include them.
 
 ### Changed
 
