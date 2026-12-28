@@ -12,6 +12,7 @@ import type { Statement } from '../database/sqlite.js';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
+import { labelUses, type LabelUse } from './labelUses.js';
 
 /** What the writers need of the symbol index. */
 export interface ObjectRowStore {
@@ -104,6 +105,28 @@ function writeClass(w: RowWriter): void {
     typicalUsages: json(method.typicalUsages),
     relatedMethods: json(method.relatedMethods),
   }));
+}
+
+/** What the report uses and the cross-reference database does not record. */
+function writeReport(w: RowWriter): void {
+  const { name, model, data } = w.input;
+  w.symbol({});
+  // JSON from an older extract, or a file that could not be read: no row, so the report
+  // counts as not read.
+  if (!Array.isArray(data.reportReferences)) return;
+  // A report that uses nothing of the kind gets one row without a target: it was read.
+  const references = data.reportReferences.length > 0 ? data.reportReferences : [{ kind: '', target: '', place: '' }];
+  for (const { kind, target, place, uses } of references) {
+    w.row(
+      'INSERT INTO report_references (report_name, target_kind, target, place, uses, model) VALUES (?, ?, ?, ?, ?, ?)',
+      name,
+      kind,
+      target,
+      place,
+      uses ?? null,
+      model,
+    );
+  }
 }
 
 const WRITE_MAP_BINDING = `
@@ -414,7 +437,7 @@ const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
   view: writeView,
   edt: writeEdt,
   enum: w => w.symbol({}),
-  report: w => w.symbol({}),
+  report: writeReport,
   query: w => w.symbol({ description: w.input.data.title || w.input.data.label }),
   'security-privilege': writePrivilege,
   'security-duty': writeDuty,
@@ -451,8 +474,34 @@ export function writeObjectRows(store: ObjectRowStore, input: ObjectRowInput): n
   const write = WRITERS[input.type] ?? (isExtensionType(input.type) ? writeExtension : undefined);
   if (write) write(w);
   else w.symbol({ description: input.data.label || undefined, signature: input.data.signature || undefined });
+  writeLabelUses(store.db, input.type, input.name, input.model, input.xml, input.data.labelUses);
   store.writeObjectSource?.(input.type, input.name, input.model, input.xml);
   return w.symbols;
+}
+
+/**
+ * The labels the object uses, read from its XML, or by the extractor when the JSON has no XML
+ * (extensions). An object with neither gets one row without a label: it was not searched.
+ */
+export function writeLabelUses(
+  db: ObjectRowStore['db'],
+  type: string,
+  name: string,
+  model: string,
+  xml: unknown,
+  extracted?: LabelUse[],
+): void {
+  // The same file as its class, which has the rows.
+  if (type === 'class-extension') return;
+  const uses = typeof xml === 'string' && xml ? labelUses(xml) : extracted;
+  for (const u of uses ?? [{ label: '', kind: 'unread', member: '', property: '', uses: 0 }]) {
+    run(
+      db,
+      `INSERT INTO label_uses (label, kind, object_type, object_name, member, property, uses, model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [u.label, u.kind, type, name, u.member, u.property, u.uses, model],
+    );
+  }
 }
 
 /** Detail tables per object type: the column that names the object. */
@@ -469,6 +518,7 @@ const DETAIL_TABLES: Partial<Record<XppSymbol['type'], ReadonlyArray<readonly [t
   'service-group': [['service_group_members', 'group_name']],
   'security-policy': [['security_policies', 'policy_name']],
   macro: [['macro_defines', 'macro_name']],
+  report: [['report_references', 'report_name']],
 };
 
 /**
@@ -481,7 +531,7 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
   const remove = (table: string, where: string, ...params: string[]) =>
     run(db, `DELETE FROM ${table} WHERE ${where} AND model = ? COLLATE NOCASE`, [...params, model]);
 
-  let removed = 0;
+  let removed = remove('label_uses', 'object_name = ? AND object_type = ?', name, type);
   for (const [table, column] of DETAIL_TABLES[type as XppSymbol['type']] ?? []) {
     removed += remove(table, `${column} = ?`, name);
   }

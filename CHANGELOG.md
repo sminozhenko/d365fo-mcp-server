@@ -490,14 +490,25 @@ those are called out explicitly below.
 
 ### Fixed
 
-- **`find_references` no longer reports a label as unused when it is used only in
-  `literalStr()` or in an attribute, and lists these uses for every label.** The
-  cross-reference database does not record them, so the answer was 0 or a total that was too
-  low. They now have their own section and a line under the total, read from the method
-  source in the symbol index; before an answer of 0 the files of the custom models are read
-  too. Attributes on a class itself and report designs are not in the index, and the reply
-  says so. Without `index.methodSourceFts` a label of a standard label file takes a few
-  seconds more. No reindex needed.
+- **`find_references` no longer reports a used label as unused, and lists the uses the
+  cross-reference database does not have.** That database has no row for a label in
+  `literalStr()`, in an attribute or in a report expression, nor for some properties, such as
+  `EntityRelationshipRole` of a table relation. The index now stores every use of a label (new
+  table `label_uses`, about 4% of the index size). The uses missing from the database get
+  their own section and are not in `total`; `structuredContent` has their number as
+  `unrecordedUses`. Without the database the answer comes from the index, for standard models
+  too. Extract the metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get it;
+  until then the reply says that these uses are missing.
+
+- **`find_references` lists the reports that use a table field, a table method, an enum or
+  another report.** The cross-reference database records the table, query or class
+  behind a report, but not these uses, so a field that only a report shows looked unused.
+  The index now stores them (new table `report_references`). The reply lists the reports in their own section, with the
+  data set field and how often the design uses it, also without a cross-reference database.
+  `total` does not count them; `structuredContent` has their number as `reports`, or no
+  `reports` when it is not known, as for a whole table. Extract the metadata again and
+  rebuild the index to get it. Until then the reply says how many reports were not
+  searched.
 
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, even
