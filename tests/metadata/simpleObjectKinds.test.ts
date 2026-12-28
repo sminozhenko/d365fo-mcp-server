@@ -131,54 +131,6 @@ public class ContosoRentCompositeEntity
 	<ExecutionEventHandler>ContosoRentAutoTaskHandler</ExecutionEventHandler>
 	<Label>@ContosoExt:AutoTask</Label>
 </AxWorkflowAutomatedTask>`,
-  AxMenu: `<?xml version="1.0" encoding="utf-8"?>
-<AxMenu xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentMenu</Name><Label>@ContosoExt:Order</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:Setup</Label></AxMenuElement></Elements>
-</AxMenu>`,
-  AxPartCue: `<?xml version="1.0" encoding="utf-8"?>
-<AxPartCue xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentCue</Name><Label>@ContosoExt:Order</Label><MenuItemName>ContosoRentOrder</MenuItemName>
-</AxPartCue>`,
-  AxPartCueGroup: `<?xml version="1.0" encoding="utf-8"?>
-<AxPartCueGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentCues</Name><Label>@ContosoExt:Order</Label><Cues><AxPartCueReference><Name>Open</Name><Cue>ContosoRentCue</Cue></AxPartCueReference></Cues>
-</AxPartCueGroup>`,
-  AxInfoPart: `<?xml version="1.0" encoding="utf-8"?>
-<AxInfoPart xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentInfo</Name><Caption>@ContosoExt:Order</Caption><Query>ContosoRentOrder</Query>
-</AxInfoPart>`,
-  AxConfigurationKeyGroup: `<?xml version="1.0" encoding="utf-8"?>
-<AxConfigurationKeyGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentKeys</Name><Label>@ContosoExt:Order</Label><LicenseCode>ContosoRent</LicenseCode>
-</AxConfigurationKeyGroup>`,
-  AxAggregateMeasurement: `<?xml version="1.0" encoding="utf-8"?>
-<AxAggregateMeasurement xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentCube</Name><Usage>StagedEntityStore</Usage><MeasureGroups><AxMeasureGroup xmlns=""><Name>Orders</Name><Label>@ContosoExt:Order</Label><Table>ContosoRentOrder</Table></AxMeasureGroup></MeasureGroups>
-</AxAggregateMeasurement>`,
-  AxAggregateDimension: `<?xml version="1.0" encoding="utf-8"?>
-<AxAggregateDimension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentDimension</Name><Label>@ContosoExt:Order</Label><Table>ContosoRentOrder</Table>
-</AxAggregateDimension>`,
-  AxAggregateDataEntity: `<?xml version="1.0" encoding="utf-8"?>
-<AxAggregateDataEntity xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-	<Name>ContosoRentAggregate</Name><Label>@ContosoExt:Order</Label><AggregateViewDataSource><Name>DataSource</Name><Measurement>ContosoRentCube</Measurement></AggregateViewDataSource>
-</AxAggregateDataEntity>`,
-  AxWorkflowParticipantAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
-<AxWorkflowParticipantAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
-	<Name xmlns="">ContosoRentParticipantProvider</Name><AssociationType xmlns="">Global</AssociationType><HelpText xmlns="">@ContosoExt:OrderHelp</HelpText><Label xmlns="">@ContosoExt:Order</Label><ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
-</AxWorkflowParticipantAssignmentProvider>`,
-  AxWorkflowHierarchyAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
-<AxWorkflowHierarchyAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
-	<Name xmlns="">ContosoRentHierarchyProvider</Name><AssociationType xmlns="">Global</AssociationType><HelpText xmlns="">@ContosoExt:OrderHelp</HelpText><Label xmlns="">@ContosoExt:Order</Label><ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
-</AxWorkflowHierarchyAssignmentProvider>`,
-  AxWorkflowQueueAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
-<AxWorkflowQueueAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
-	<Name xmlns="">ContosoRentQueueProvider</Name><AssociationType xmlns="">Global</AssociationType><HelpText xmlns="">@ContosoExt:OrderHelp</HelpText><Label xmlns="">@ContosoExt:Order</Label><ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
-</AxWorkflowQueueAssignmentProvider>`,
-  AxWorkflowDueDateCalculationProvider: `<?xml version="1.0" encoding="utf-8"?>
-<AxWorkflowDueDateCalculationProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
-	<Name xmlns="">ContosoRentDueDateProvider</Name><AssociationType xmlns="">Global</AssociationType><HelpText xmlns="">@ContosoExt:OrderHelp</HelpText><Label xmlns="">@ContosoExt:Order</Label><ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
-</AxWorkflowDueDateCalculationProvider>`,
 };
 
 const EXPECTED: Record<string, { name: string; label?: string; signature?: string }> = {
@@ -192,18 +144,6 @@ const EXPECTED: Record<string, { name: string; label?: string; signature?: strin
   AxWorkflowApproval: { name: 'ContosoRentApproval', label: '@ContosoExt:Approval', signature: 'document: ContosoRentWFDocument' },
   AxWorkflowTask: { name: 'ContosoRentTask', label: '@ContosoExt:Task', signature: 'document: ContosoRentWFDocument' },
   AxWorkflowAutomatedTask: { name: 'ContosoRentAutoTask', label: '@ContosoExt:AutoTask', signature: 'document: ContosoRentWFDocument' },
-  AxMenu: { name: 'ContosoRentMenu', label: '@ContosoExt:Order' },
-  AxPartCue: { name: 'ContosoRentCue', label: '@ContosoExt:Order', signature: 'menu item: ContosoRentOrder' },
-  AxPartCueGroup: { name: 'ContosoRentCues', label: '@ContosoExt:Order', signature: 'cues: ContosoRentCue' },
-  AxInfoPart: { name: 'ContosoRentInfo', label: '@ContosoExt:Order', signature: 'query: ContosoRentOrder' },
-  AxConfigurationKeyGroup: { name: 'ContosoRentKeys', label: '@ContosoExt:Order', signature: 'license code: ContosoRent' },
-  AxAggregateMeasurement: { name: 'ContosoRentCube', signature: 'usage: StagedEntityStore; tables: ContosoRentOrder' },
-  AxAggregateDimension: { name: 'ContosoRentDimension', label: '@ContosoExt:Order', signature: 'table: ContosoRentOrder' },
-  AxAggregateDataEntity: { name: 'ContosoRentAggregate', label: '@ContosoExt:Order', signature: 'measurement: ContosoRentCube' },
-  AxWorkflowParticipantAssignmentProvider: { name: 'ContosoRentParticipantProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
-  AxWorkflowHierarchyAssignmentProvider: { name: 'ContosoRentHierarchyProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
-  AxWorkflowQueueAssignmentProvider: { name: 'ContosoRentQueueProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
-  AxWorkflowDueDateCalculationProvider: { name: 'ContosoRentDueDateProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
 };
 
 let tmp: string;

@@ -84,7 +84,6 @@ function lookupObjectNocase(
  */
 const TYPE_PREFERENCE: readonly string[] = [
   'table', 'class', 'form', 'view', 'query', 'data-entity', 'report',
-  'edt', 'enum', 'map',
 ];
 
 function typeRank(type: string): number {

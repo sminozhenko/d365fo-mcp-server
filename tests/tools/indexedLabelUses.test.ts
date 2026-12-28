@@ -3,7 +3,6 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { writeObjectRows } from '../../src/metadata/objectRows';
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
-import { findIndexedLabelUses, withoutRecorded } from '../../src/tools/analysis/indexedLabelUses';
 import { structuredSize, withNotes, withStructuredContent } from '../../src/utils/structuredOutput';
 
 const open: Array<{ close: () => void }> = [];
@@ -139,36 +138,6 @@ describe('without the cross-reference database', () => {
     const { text } = await ask(makeIndex(), {}, null);
     expect(text).toContain('**Total References Found:** 6');
     expect(text).toContain('- class **BankPrint** › run (X++ code)');
-  });
-});
-
-describe('objects the database has no reference for', () => {
-  it('finds a label of a cue, a cue group and an info part', async () => {
-    const ix = makeIndex();
-    add(ix, 'cue', 'ContosoCue', 'ContosoExt', '<AxPartCue><Name>ContosoCue</Name><Label>@SYS2</Label></AxPartCue>');
-    add(
-      ix,
-      'cue-group',
-      'ContosoCues',
-      'ContosoExt',
-      '<AxPartCueGroup><Name>ContosoCues</Name><Label>@SYS2</Label></AxPartCueGroup>',
-    );
-    add(
-      ix,
-      'info-part',
-      'ContosoInfo',
-      'ContosoExt',
-      '<AxInfoPart><Name>ContosoInfo</Name><Caption>@SYS2</Caption></AxInfoPart>',
-    );
-    const found = findIndexedLabelUses(ix.getReadDb(), '@SYS2')!;
-    expect(found.uses.map(u => `${u.type} ${u.object} ${u.property}`)).toEqual([
-      'cue ContosoCue Label',
-      'cue-group ContosoCues Label',
-      'info-part ContosoInfo Caption',
-    ]);
-    // A menu item named like the cue is in the database: that is not the cue's use.
-    const left = withoutRecorded(found, [reference('MenuItemDisplay/ContosoCue?Label')], false);
-    expect(left.uses).toHaveLength(3);
   });
 });
 

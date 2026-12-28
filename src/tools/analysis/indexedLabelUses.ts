@@ -34,6 +34,9 @@ export interface IndexedLabelUses extends Pick<ScopedList<unknown>, 'hidden' | '
 /** Characters withIndexedLabelUses adds besides the section. */
 export const LABEL_TOTAL_CHARS = 200;
 
+const NOT_INDEXED =
+  'The index has no menus, cues, info parts, configuration key groups, aggregate objects or workflow providers.';
+
 const IN_CODE: ReadonlySet<LabelUseKind> = new Set(['literal', 'attribute', 'code']);
 const PLACE: Partial<Record<LabelUseKind, string>> = {
   literal: 'literalStr()',
@@ -41,9 +44,6 @@ const PLACE: Partial<Record<LabelUseKind, string>> = {
   code: 'X++ code',
   report: 'report expression',
 };
-
-/** The database has no reference of any object of these types. */
-const NEVER_RECORDED: ReadonlySet<string> = new Set(['cue', 'cue-group', 'info-part']);
 
 /** An index with objects: a write-only server has an empty one. */
 function hasObjects(db: any): boolean {
@@ -100,7 +100,7 @@ export function withoutRecorded(
   let notCompared = 0;
   const uses = found.uses.filter(u => {
     // The compiler writes no reference for these.
-    if ((u.kind !== 'property' && u.kind !== 'code') || NEVER_RECORDED.has(u.type)) return true;
+    if (u.kind !== 'property' && u.kind !== 'code') return true;
     // By object for code: the database names a nested function differently than its method.
     if (recorded.has(`${u.object}?${u.property}`.toLowerCase())) return false;
     if (complete) return true;
@@ -154,7 +154,7 @@ export function indexedLabelUsesText(found: IndexedLabelUses, from: ReferencedFr
   const count = shownOf(rows.length, uses.length);
   return (
     `\n## Not in the cross-reference database (${count})\n\n` +
-    `_Read from the object files into the symbol index._\n\n${rows.join('\n')}\n${more}` +
+    `_Read from the object files into the symbol index. ${NOT_INDEXED}_\n\n${rows.join('\n')}\n${more}` +
     gapsText(found, from)
   );
 }
@@ -209,6 +209,6 @@ export function labelAnswerFromIndex(
         'Use labels(action="search") to find the exact id from label text.\n';
   const text =
     `# References to label \`${target}\`\n\n**Total References Found:** ${uses.length}\n` +
-    `_Source: ${source}._\n\n${body}${after}`;
+    `_Source: ${source}. ${NOT_INDEXED}_\n\n${body}${after}`;
   return { content: [{ type: 'text', text }] };
 }
