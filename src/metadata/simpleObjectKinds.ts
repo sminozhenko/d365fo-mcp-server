@@ -1,9 +1,6 @@
 /**
  * AOT object kinds the index holds as one row each: name, label and a short signature.
  *
- * Menus came later, for their labels (label_uses); a menu's tree is read from its XML
- * (get_object_info).
- *
  * Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds
  * (category, type, approval, task, automated task) were not extracted by the full build
  * at all, so `search` could not find a shipped one, and an incremental index stored them
@@ -14,7 +11,7 @@
  *
  * The XML is read with a small depth-aware scan rather than a DOM: only direct children
  * of the root are wanted (a workflow approval's outcomes carry their own <Name>), and
- * these files are small.
+ * these files are small. A menu's tree is not in its row: get_object_info reads the XML.
  */
 
 export interface SimpleObjectKind {

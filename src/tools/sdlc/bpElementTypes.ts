@@ -17,7 +17,8 @@ interface BpKind {
   index: string[];
   /**
    * Looked up only when no other kind has the name: a menu item, privilege or duty is
-   * routinely named like its form or class, and that must not make the form ambiguous.
+   * routinely named like its form or class (and a menu now and then), and that must not
+   * make the form ambiguous.
    */
   secondary?: true;
 }

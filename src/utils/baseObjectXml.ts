@@ -93,7 +93,7 @@ export async function findBaseObjectXml(
   //     step 2 looks in the configured model only — a STANDARD object of that type
   //     would never be read. Look in every model of every package root instead
   //     (~3,000 probes, ~200 ms on a full PackagesLocalDirectory).
-  const unindexedFolder = OFTEN_UNINDEXED_AOT_FOLDERS[objectType];
+  const unindexedFolder = SCANNED_WHEN_NOT_INDEXED[objectType];
   if (unindexedFolder) {
     const fileName = `${objectName.toLowerCase()}.xml`;
     const [found] = await findAotFilesInAllPackages(unindexedFolder, n => n.toLowerCase() === fileName);
@@ -113,5 +113,5 @@ export async function findBaseObjectXml(
   return null;
 }
 
-/** Types that an index can lack: menus are extracted only since `label_uses`. */
-const OFTEN_UNINDEXED_AOT_FOLDERS: Record<string, string> = { menu: 'AxMenu' };
+/** Types looked up in every package when the index has no row: one built by an older version has no menus. */
+const SCANNED_WHEN_NOT_INDEXED: Record<string, string> = { menu: 'AxMenu' };
