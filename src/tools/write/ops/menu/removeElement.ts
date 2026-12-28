@@ -125,7 +125,7 @@ export async function removeMenuElementFromFile(
             .slice(0, MAX_LISTED)
             .map(r => `'${fromXmlText(r.e.name)}' (${r.file})`)
             .join(', ')}. ` +
-          'Without the submenu they have no parent, and a build can pass without reporting it. ' +
+          'Without the submenu they are missing from the menu in the client, and a build can pass without reporting it. ' +
           'Remove those first (add them again under another submenu if they are still needed)',
       );
     }
@@ -137,7 +137,7 @@ export async function removeMenuElementFromFile(
         `✅ ${ELEMENT_KIND_LABEL[entry.type] ?? 'Element'} ${describe(entry)} removed from ${self}. File: ${filePath}` +
         (after.length
           ? `\n⚠️ Placed after the removed element: ${after.map(r => `'${fromXmlText(r.e.name)}' (${r.file})`).join(', ')}. ` +
-            'Check their <PreviousSibling>: a build can pass without reporting a missing one.'
+            'Check their <PreviousSibling>: a build can pass without reporting a missing one, and the element is then shown at another position.'
           : ''),
     };
   });

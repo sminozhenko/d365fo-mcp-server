@@ -650,7 +650,7 @@ async function checkExtensionParent(
     return {
       refusal:
         `Submenu '${parent}' is not in menu '${baseMenu}', nor added by ${extensionName} or another extension ` +
-        `of it — nothing was written. A build can pass without reporting a <Parent> that names no submenu.\n` +
+        `of it — nothing was written. A build can pass without reporting a <Parent> that names no submenu, and the element is then missing from the menu.\n` +
         `   Submenus: ${known.length ? known.map(fromXmlText).join(', ') : '(none — omit parentMenuElement for the top level)'}`,
     };
   }

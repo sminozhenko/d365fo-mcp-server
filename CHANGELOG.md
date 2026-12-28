@@ -516,8 +516,8 @@ those are called out explicitly below.
 - **The menu operations no longer say that a missing submenu fails the build.** The refusals
   of `add-menu-item-to-menu` and `add-submenu` and the menu knowledge topic said so, but a
   build can pass without reporting that the `<Parent>` of an extension element names no
-  submenu. The operations refuse the same calls as before; the texts now say that a build
-  can miss it.
+  submenu. The element is then missing from the menu in the client. The operations refuse the
+  same calls as before; the texts now say both.
 
 - **`find_references` no longer reports a used label as unused, and lists the uses the
   cross-reference database does not have.** That database has no row for a label in
