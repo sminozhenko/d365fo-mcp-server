@@ -1,6 +1,9 @@
 /**
  * AOT object kinds the index holds as one row each: name, label and a short signature.
  *
+ * Menus, cues, info parts, aggregate objects and workflow providers came later, for their
+ * labels (label_uses); a menu's tree is read from its XML (get_object_info).
+ *
  * Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds
  * (category, type, approval, task, automated task) were not extracted by the full build
  * at all, so `search` could not find a shipped one, and an incremental index stored them
@@ -36,6 +39,18 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowApproval', type: 'workflow-approval', outDir: 'workflow-approvals', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowTask', type: 'workflow-task', outDir: 'workflow-tasks', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowAutomatedTask', type: 'workflow-automated-task', outDir: 'workflow-automated-tasks', signature: [{ element: 'Document', label: 'document' }] },
+  { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [] },
+  { folder: 'AxPartCue', type: 'cue', outDir: 'cues', signature: [{ element: 'MenuItemName', label: 'menu item' }, { element: 'Table', label: 'table' }] },
+  { folder: 'AxPartCueGroup', type: 'cue-group', outDir: 'cue-groups', signature: [{ element: 'Cue', label: 'cues', deep: true }] },
+  { folder: 'AxInfoPart', type: 'info-part', outDir: 'info-parts', signature: [{ element: 'Query', label: 'query' }] },
+  { folder: 'AxConfigurationKeyGroup', type: 'configuration-key-group', outDir: 'configuration-key-groups', signature: [{ element: 'LicenseCode', label: 'license code' }] },
+  { folder: 'AxAggregateMeasurement', type: 'aggregate-measurement', outDir: 'aggregate-measurements', signature: [{ element: 'Usage', label: 'usage' }, { element: 'Table', label: 'tables', deep: true }] },
+  { folder: 'AxAggregateDimension', type: 'aggregate-dimension', outDir: 'aggregate-dimensions', signature: [{ element: 'Table', label: 'table' }] },
+  { folder: 'AxAggregateDataEntity', type: 'aggregate-data-entity', outDir: 'aggregate-data-entities', signature: [{ element: 'Measurement', label: 'measurement', deep: true }] },
+  { folder: 'AxWorkflowParticipantAssignmentProvider', type: 'workflow-participant-provider', outDir: 'workflow-participant-providers', signature: [{ element: 'AssociationType', label: 'association' }, { element: 'ProviderClass', label: 'class' }] },
+  { folder: 'AxWorkflowHierarchyAssignmentProvider', type: 'workflow-hierarchy-provider', outDir: 'workflow-hierarchy-providers', signature: [{ element: 'AssociationType', label: 'association' }, { element: 'ProviderClass', label: 'class' }] },
+  { folder: 'AxWorkflowQueueAssignmentProvider', type: 'workflow-queue-provider', outDir: 'workflow-queue-providers', signature: [{ element: 'AssociationType', label: 'association' }, { element: 'ProviderClass', label: 'class' }] },
+  { folder: 'AxWorkflowDueDateCalculationProvider', type: 'workflow-due-date-provider', outDir: 'workflow-due-date-providers', signature: [{ element: 'AssociationType', label: 'association' }, { element: 'ProviderClass', label: 'class' }] },
 ];
 
 /** The kind of an AOT folder, case-insensitive. */

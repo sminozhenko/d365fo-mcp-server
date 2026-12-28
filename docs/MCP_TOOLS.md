@@ -74,7 +74,7 @@ flowchart LR
 
 | Tool | What it does | Example prompt |
 |------|--------------|----------------|
-| `search` † | Search 580K+ symbols by name or keyword (FTS5, < 10 ms). `queries[]` runs up to 10 searches in parallel; `scope="extensions"` limits to custom/ISV models (filters out Microsoft code). `types` also takes `tile`, `kpi`, `resource`, `form-part`, `composite-entity`, the workflow kinds (`workflow-category`, `workflow-type`, `workflow-approval`, `workflow-task`, `workflow-automated-task`) and `business-event` (the classes deriving from `BusinessEventsBase`) | *"Find classes related to sales order posting"* · *"Look up CustTable, SalesLine and PaymTerm at once"* · *"What extensions do we have on VendTable?"* |
+| `search` † | Search 580K+ symbols by name or keyword (FTS5, < 10 ms). `queries[]` runs up to 10 searches in parallel; `scope="extensions"` limits to custom/ISV models (filters out Microsoft code). `types` also takes `tile`, `kpi`, `resource`, `form-part`, `composite-entity`, the workflow kinds (`workflow-category`, `workflow-type`, `workflow-approval`, `workflow-task`, `workflow-automated-task`, `workflow-participant-provider`, `workflow-hierarchy-provider`, `workflow-queue-provider`, `workflow-due-date-provider`), `menu`, `cue`, `cue-group`, `info-part`, `configuration-key-group`, `aggregate-measurement`, `aggregate-dimension`, `aggregate-data-entity` and `business-event` (the classes deriving from `BusinessEventsBase`) | *"Find classes related to sales order posting"* · *"Look up CustTable, SalesLine and PaymTerm at once"* · *"What extensions do we have on VendTable?"* |
 
 † = bridge-first on Windows D365FO VMs
 

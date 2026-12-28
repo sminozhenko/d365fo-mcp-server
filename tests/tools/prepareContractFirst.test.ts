@@ -38,6 +38,9 @@ beforeAll(() => {
   // Row order deliberately puts the FORM first — that is the order that produced
   // the live defect, and it must no longer decide the answer.
   index.addSymbol(symbol({ name: 'CustTable', type: 'form', filePath: '/Forms/CustTable.xml' }));
+  // An aggregate dimension is often named like its EDT or table.
+  index.addSymbol(symbol({ name: 'BankTransactionType', type: 'aggregate-dimension', filePath: '/Dimensions/BankTransactionType.xml' }));
+  index.addSymbol(symbol({ name: 'BankTransactionType', type: 'edt', filePath: '/Edts/BankTransactionType.xml' }));
   index.addSymbol(symbol({ name: 'CustTable', type: 'menu-item-display', filePath: '/MenuItems/CustTable.xml' }));
   index.addSymbol(symbol({ name: 'CustTable', type: 'query', filePath: '/Queries/CustTable.xml' }));
   index.addSymbol(symbol({ name: 'CustTable', type: 'table', filePath: '/Tables/CustTable.xml' }));
@@ -107,6 +110,14 @@ describe('prepare(change) resolves the object type on evidence, not row order', 
     ));
     expect(text).toContain('**Object type (resolved):** form');
     expect(text).toContain('AxFormExtension');
+  });
+
+  it('picks the EDT, not the aggregate dimension named like it', async () => {
+    const text = textOf(await prepareChangeTool(
+      req({ goal: 'Extend the EDT', objectName: 'BankTransactionType' }),
+      context,
+    ));
+    expect(text).toContain('**Object type (resolved):** edt');
   });
 
   it('does not promote a type the name does not have', async () => {

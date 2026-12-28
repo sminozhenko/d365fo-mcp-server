@@ -488,14 +488,21 @@ those are called out explicitly below.
   work on data entities with the same 50-field page as tables, every listed field carries
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
+- **The index holds menus, cues, cue groups, info parts, configuration key groups, aggregate
+  measurements, dimensions and data entities, and the workflow providers.** The extraction
+  never read these folders, so `search` could not find a shipped one and their labels were
+  not searched. `search` now finds them by name and takes their types in `types`. A server
+  without the metadata files can also read a menu with `get_object_info(menu)`. Extract the
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them.
+
 ### Fixed
 
 - **`find_references` no longer reports a used label as unused, and lists the uses the
   cross-reference database does not have.** That database has no row for a label in
   `literalStr()`, in an attribute or in a report expression, nor for some properties, such as
-  `EntityRelationshipRole` of a table relation. The index now stores every use of a label (new
-  table `label_uses`, about 4% of the index size). The uses missing from the database get
-  their own section and are not in `total`; `structuredContent` has their number as
+  `EntityRelationshipRole` of a table relation, nor for any cue, cue group or info part. The
+  index now stores every use of a label (new table `label_uses`, about 4% of the index
+  size). The uses missing from the database get their own section and are not in `total`; `structuredContent` has their number as
   `unrecordedUses`. Without the database the answer comes from the index, for standard models
   too. Extract the metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get it;
   until then the reply says that these uses are missing.

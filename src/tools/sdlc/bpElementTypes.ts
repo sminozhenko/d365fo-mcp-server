@@ -37,7 +37,8 @@ const BP_KINDS: BpKind[] = [
   { folder: 'AxQuery', token: 'query', index: ['query'] },
   { folder: 'AxMap', token: 'map', index: ['map'] },
   { folder: 'AxReport', token: 'report', index: ['report'] },
-  { folder: 'AxMenu', token: 'menu', index: ['menu'] },
+  // Secondary: a few shipped menus are named like a class (Tax, RetailSMB).
+  { folder: 'AxMenu', token: 'menu', index: ['menu'], secondary: true },
   { folder: 'AxService', token: 'service', index: ['service'] },
   { folder: 'AxMacroDictionary', token: 'macro', index: ['macro'] },
   { folder: 'AxMenuExtension', token: 'menuextension', index: ['menu-extension'], secondary: true },

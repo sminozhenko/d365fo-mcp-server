@@ -34,8 +34,6 @@ export interface IndexedLabelUses extends Pick<ScopedList<unknown>, 'hidden' | '
 /** Characters withIndexedLabelUses adds besides the section. */
 export const LABEL_TOTAL_CHARS = 200;
 
-const NOT_INDEXED = 'The index has no menus, aggregate objects or workflow providers.';
-
 const IN_CODE: ReadonlySet<LabelUseKind> = new Set(['literal', 'attribute', 'code']);
 const PLACE: Partial<Record<LabelUseKind, string>> = {
   literal: 'literalStr()',
@@ -153,7 +151,7 @@ export function indexedLabelUsesText(found: IndexedLabelUses, from: ReferencedFr
   const count = shownOf(rows.length, uses.length);
   return (
     `\n## Not in the cross-reference database (${count})\n\n` +
-    `_Read from the object files into the symbol index. ${NOT_INDEXED}_\n\n${rows.join('\n')}\n${more}` +
+    `_Read from the object files into the symbol index._\n\n${rows.join('\n')}\n${more}` +
     gapsText(found, from)
   );
 }
@@ -208,6 +206,6 @@ export function labelAnswerFromIndex(
         'Use labels(action="search") to find the exact id from label text.\n';
   const text =
     `# References to label \`${target}\`\n\n**Total References Found:** ${uses.length}\n` +
-    `_Source: ${source}. ${NOT_INDEXED}_\n\n${body}${after}`;
+    `_Source: ${source}._\n\n${body}${after}`;
   return { content: [{ type: 'text', text }] };
 }
