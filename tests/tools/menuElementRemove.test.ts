@@ -143,10 +143,10 @@ describe('remove-menu-element', () => {
         xml: extension(entry('ContosoB', '\t\t\t<Parent>contososetup</Parent>\n'), 'ContosoMain.ContosoCore'),
       },
     ];
-    expectRefused(
-      await run(menu(submenu('ContosoSetup')), 'ContosoMain', { menuElementName: 'ContosoSetup' }),
-      "'ContosoB' (ContosoMain.ContosoCore)",
-    );
+    const x = await run(menu(submenu('ContosoSetup')), 'ContosoMain', { menuElementName: 'ContosoSetup' });
+    expectRefused(x, "'ContosoB' (ContosoMain.ContosoCore)");
+    // A build can pass with a <Parent> that names nothing, so the reply must not promise an error.
+    expect(x.r.message).toContain('missing from the menu, and the build may not report it');
   });
 
   it('refuses it too when the index does not have that extension yet', async () => {
@@ -176,6 +176,7 @@ describe('remove-menu-element', () => {
     const x = await run(menu(item('ContosoA')), 'ContosoMain', { menuElementName: 'ContosoA' });
     expect(x.r.success).toBe(true);
     expect(x.r.message).toContain("⚠️ Placed after the removed element: 'ContosoB' (ContosoMain.ContosoCore)");
+    expect(x.r.message).toContain('a build can pass without reporting a missing one, and the element is then shown at another position');
   });
 
   it('names the file that holds an element this one does not', async () => {

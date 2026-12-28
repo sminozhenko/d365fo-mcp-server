@@ -3,8 +3,9 @@
  *
  * XML only: the C# bridge has no operation that takes an element out of a menu. The other
  * files of the same menu are read first, because an extension names a submenu of the menu in
- * <Parent> and an element in <PreviousSibling>. A <Parent> naming no submenu fails the build,
- * so that is refused; a <PreviousSibling> is only reported.
+ * <Parent> and an element in <PreviousSibling>. A build may accept both when they name
+ * nothing, so it is no safety net: a submenu that a <Parent> still names is not removed, a
+ * <PreviousSibling> is only reported.
  */
 
 import * as fs from 'fs/promises';
@@ -50,8 +51,8 @@ const refused = (message: string): ModifyBridgeResult => ({
 
 /**
  * The other files of the menu: the base menu and its extensions. From the package folders,
- * because an extension the index does not have yet can hold the <Parent> that breaks the
- * build; from the index for the extensions those folders lack.
+ * because an extension the index does not have yet can hold a <Parent> that names the
+ * submenu; from the index for the extensions those folders lack.
  */
 async function otherFiles(self: string, symbolIndex: unknown): Promise<Array<{ name: string; xml: string }>> {
   const menu = self.split('.')[0];
@@ -124,7 +125,7 @@ export async function removeMenuElementFromFile(
             .slice(0, MAX_LISTED)
             .map(r => `'${fromXmlText(r.e.name)}' (${r.file})`)
             .join(', ')}. ` +
-          'Without the submenu the build fails',
+          'Without the submenu they are missing from the menu, and the build may not report it. Remove those first',
       );
     }
     const after = remaining.filter(r => same(r.e.previousSibling, entry.name));
@@ -135,7 +136,7 @@ export async function removeMenuElementFromFile(
         `✅ ${ELEMENT_KIND_LABEL[entry.type] ?? 'Element'} ${describe(entry)} removed from ${self}. File: ${filePath}` +
         (after.length
           ? `\n⚠️ Placed after the removed element: ${after.map(r => `'${fromXmlText(r.e.name)}' (${r.file})`).join(', ')}. ` +
-            'Check their <PreviousSibling> and build.'
+            'Check their <PreviousSibling>: a build can pass without reporting a missing one, and the element is then shown at another position.'
           : ''),
     };
   });
