@@ -541,7 +541,7 @@ export const directXmlModifyProperty = serializedOnFile(async (
 });
 
 /** Text of a name as written in the file, back to what the caller typed. */
-const fromXmlText = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+export const fromXmlText = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /**
  * Direct XML writer for add-menu-item-to-menu on an AxMenu.
