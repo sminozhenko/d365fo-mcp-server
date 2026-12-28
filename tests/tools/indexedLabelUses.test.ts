@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { writeObjectRows } from '../../src/metadata/objectRows';
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
-import { findIndexedLabelUses } from '../../src/tools/analysis/indexedLabelUses';
+import { findIndexedLabelUses, withoutRecorded } from '../../src/tools/analysis/indexedLabelUses';
 import { structuredSize, withNotes, withStructuredContent } from '../../src/utils/structuredOutput';
 
 const open: Array<{ close: () => void }> = [];
@@ -166,6 +166,9 @@ describe('objects the database has no reference for', () => {
       'cue-group ContosoCues Label',
       'info-part ContosoInfo Caption',
     ]);
+    // A menu item named like the cue is in the database: that is not the cue's use.
+    const left = withoutRecorded(found, [reference('MenuItemDisplay/ContosoCue?Label')], false);
+    expect(left.uses).toHaveLength(3);
   });
 });
 

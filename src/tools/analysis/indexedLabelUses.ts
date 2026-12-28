@@ -42,6 +42,9 @@ const PLACE: Partial<Record<LabelUseKind, string>> = {
   report: 'report expression',
 };
 
+/** The database has no reference of any object of these types. */
+const NEVER_RECORDED: ReadonlySet<string> = new Set(['cue', 'cue-group', 'info-part']);
+
 /** An index with objects: a write-only server has an empty one. */
 function hasObjects(db: any): boolean {
   try {
@@ -97,7 +100,7 @@ export function withoutRecorded(
   let notCompared = 0;
   const uses = found.uses.filter(u => {
     // The compiler writes no reference for these.
-    if (u.kind !== 'property' && u.kind !== 'code') return true;
+    if ((u.kind !== 'property' && u.kind !== 'code') || NEVER_RECORDED.has(u.type)) return true;
     // By object for code: the database names a nested function differently than its method.
     if (recorded.has(`${u.object}?${u.property}`.toLowerCase())) return false;
     if (complete) return true;
