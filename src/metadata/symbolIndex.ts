@@ -423,7 +423,12 @@ export function readModelObjectNames(db: ModelNameReadDb, model: string, limit =
   return [...extensionNames, ...regularNames];
 }
 
+/** How many skipped objects the end of a build names. */
+const MAX_SKIPPED_LISTED = 50;
+
 export class XppSymbolIndex {
+  /** Objects the running build could not store, with the reason. */
+  private skippedObjects: string[] = [];
   public db: Database; // Public for direct pragma access in build scripts
   public labelsDb: Database; // Separate DB for labels (performance optimization)
   private stmtCache: Map<string, Statement> = new Map();
@@ -2742,16 +2747,18 @@ export class XppSymbolIndex {
 
     // Again at the end: the line at the object itself is lost between those of the models.
     if (this.skippedObjects.length > 0) {
-      log.warn(`${this.skippedObjects.length} object(s) could not be indexed and are missing or incomplete:`);
-      for (const skipped of this.skippedObjects) log.detail(skipped);
+      // One warning, not log.detail: the stdio server drops that.
+      const shown = this.skippedObjects.slice(0, MAX_SKIPPED_LISTED);
+      const more = this.skippedObjects.length - shown.length;
+      log.warn(
+        `${this.skippedObjects.length} object(s) could not be indexed and are missing or incomplete:\n` +
+          [...shown, ...(more > 0 ? [`and ${more} more`] : [])].map(line => `    ${line}`).join('\n'),
+      );
     }
 
     this.touchLastIndexed();
     for (const model of models) this.setModelSyncedAt(model, startedAt);
   }
-
-  /** Objects the running build could not store, with the reason. */
-  private skippedObjects: string[] = [];
 
   private reportSkipped(object: string, error: unknown): void {
     const line = `${object}: ${error instanceof Error ? error.message : error}`;

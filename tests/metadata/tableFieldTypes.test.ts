@@ -71,7 +71,7 @@ describe('table fields in the index', () => {
     expect(await build(table)).toEqual({ Amount: 'ContosoRentAmount', Status: 'ContosoRentStatus' });
   });
 
-  it('are named at the end of the build when they could not be stored', async () => {
+  it('that cannot be stored: the build names the table after the last model', async () => {
     const lines: string[] = [];
     for (const method of ['log', 'warn', 'error'] as const) {
       vi.spyOn(console, method).mockImplementation((...args) => void lines.push(args.join(' ')));
@@ -79,18 +79,28 @@ describe('table fields in the index', () => {
     await build({ name: 'ContosoRentTable', fields: [{ name: 'Amount', extendedDataType: ['A', 'B'] }] });
     const summary = lines.findIndex(l => l.includes('1 object(s) could not be indexed'));
     expect(summary).toBeGreaterThan(lines.findIndex(l => l.includes('Indexed 1 model(s)')));
-    expect(lines[summary + 1]).toContain('table ContosoRentTable.json: ');
+    expect(lines[summary]).toContain('\n    table ContosoRentTable.json: ');
   });
 });
 
+const copyPreview = async () => {
+  const result = await handleGenerateSmartTable(
+    { name: 'ContosoRentCopy', modelName: 'ContosoExt', copyFrom: 'ContosoRentTable', preview: true },
+    index,
+  );
+  return result.content[0].text as string;
+};
+
 describe('copyFrom of a table with such fields', () => {
   it('keeps the base types and does not write them as EDTs', async () => {
-    await build(await parse(field('Int64', 'ChannelRef') + field('Int', 'Position') + field('String', 'Note')));
-    const result = await handleGenerateSmartTable(
-      { name: 'ContosoRentCopy', modelName: 'ContosoExt', copyFrom: 'ContosoRentTable', preview: true },
-      index,
+    await build(
+      await parse(
+        field('Int64', 'ChannelRef') +
+          field('Int', 'Position') +
+          field('String', 'Note', '<StringSize>60</StringSize>'),
+      ),
     );
-    const text = result.content[0].text as string;
+    const text = await copyPreview();
     for (const [type, name] of [
       ['Int64', 'ChannelRef'],
       ['Int', 'Position'],
@@ -100,7 +110,21 @@ describe('copyFrom of a table with such fields', () => {
         new RegExp(`i:type="AxTableField${type}">\\s*<Name>${name}</Name>\\s*<(?!ExtendedDataType)`),
       );
     }
-    expect(text).toContain('Field "Note" is a string without an EDT');
+    expect(text).toContain('set StringSize to 60, as in ContosoRentTable');
     expect(text).not.toContain('not found in indexed metadata');
+  });
+
+  it('takes the type from the table file when an older index says String', async () => {
+    const table = await parse(field('Int64', 'ChannelRef'));
+    table.fields[0].type = 'String';
+    await build(table);
+    const text = await copyPreview();
+    expect(text).toMatch(/i:type="AxTableFieldInt64">\s*<Name>ChannelRef<\/Name>/);
+    expect(text).not.toContain('Field "ChannelRef"');
+  });
+
+  it('says that the type is not certain when the table file cannot be read', async () => {
+    await build({ name: 'ContosoRentTable', fields: [{ name: 'ChannelRef', type: 'String' }] });
+    expect(await copyPreview()).toContain('Field "ChannelRef": the index says String without an EDT, but the file');
   });
 });

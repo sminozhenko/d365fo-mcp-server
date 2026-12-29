@@ -18,7 +18,10 @@ import { resolveObjectPrefix, applyObjectPrefix, getObjectSuffix, applyObjectSuf
 import { ProjectFileManager } from '../../workspace/projectFile.js';
 import { extractModelFromProject, findProjectInSolution } from '../../utils/projectUtils.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
+import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import { indexedFieldBaseType } from '../../utils/indexedFieldType.js';
+import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
+import { readTableField } from '../../utils/tableFieldXml.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { scaffoldWriteRefusalResult } from '../write/writeAnchorGuard.js';
 import { upsertWrittenFileIntoIndex } from '../write/inlineIndexUpsert.js';
@@ -264,8 +267,7 @@ export async function handleGenerateSmartTable(
   let usedFallback = false; // true when fieldsHint was missing and generic defaults were used
 
   // Strategy 1: Copy from existing table
-  /** Copied strings without an EDT: the index has no size for them. */
-  const unsizedCopies = new Set<TableFieldSpec>();
+  const edtWarnings: string[] = [];
   if (copyFrom) {
     console.log(`[generateSmartTable] Copying structure from: ${copyFrom}`);
     try {
@@ -281,12 +283,23 @@ export async function handleGenerateSmartTable(
         throw new Error(`Table "${copyFrom}" not found or has no indexed fields`);
       }
 
-      fields = dbFields.map(f => {
-        const type = f.signature ? indexedFieldBaseType(db, f.signature) : undefined;
-        if (!type) return { name: f.name, edt: f.signature || undefined };
-        const copied: TableFieldSpec = { name: f.name, type };
-        if (type === 'String') unsizedCopies.add(copied);
-        return copied;
+      const baseTypes = dbFields.map(f => (f.signature ? indexedFieldBaseType(db, f.signature) : undefined));
+      // An index built before the parser read the base type has String for every such field, so
+      // the table itself decides. It also has the size, which the index does not store.
+      const source = baseTypes.includes('String') ? await readIndexedXml(db, copyFrom, ['table']) : null;
+      fields = dbFields.map((f, i) => {
+        const indexed = baseTypes[i];
+        if (!indexed) return { name: f.name, edt: f.signature || undefined };
+        if (indexed !== 'String') return { name: f.name, type: indexed };
+        const stored = source ? readTableField(source.xml, f.name) : undefined;
+        const type = normalizeFieldBaseType(stored?.fieldType) ?? indexed;
+        if (!stored) {
+          edtWarnings.push(`⚠️ Field "${f.name}": the index says String without an EDT, but the file of ${copyFrom} could not be read. An index built by an older version says so for every base type: check the type and the size.`);
+        } else if (type === 'String') {
+          const size = /<StringSize>\s*(\d+)/.exec(stored.body)?.[1];
+          edtWarnings.push(`⚠️ Field "${f.name}" is a string without an EDT. Its size is not copied: ${size ? `set StringSize to ${size}, as in ${copyFrom}` : `${copyFrom} states no StringSize, so both have the default`}.`);
+        }
+        return { name: f.name, type };
       });
 
       const dbRelations = db.prepare(`
@@ -493,14 +506,10 @@ export async function handleGenerateSmartTable(
 
   // Resolve each field's base type from edt_metadata (EDT fields otherwise default to
   // AxTableFieldString even for Real/Date/Int64 EDTs), and validate EDTs exist in the index.
-  const edtWarnings: string[] = [];
   const missingEdts: Array<{ field: string; edt: string }> = [];
   {
     const db = symbolIndex.getReadDb();
     for (const f of fields) {
-      if (unsizedCopies.has(f)) {
-        edtWarnings.push(`⚠️ Field "${f.name}" is a string without an EDT in ${copyFrom}, and the index does not have its size. Set StringSize on the new field.`);
-      }
       // A resolved "EDT" may actually be an enum name; an enum-backed field needs
       // AxTableFieldEnum + EnumType, not AxTableFieldString + ExtendedDataType.
       if (f.edt && !f.enumType && isEnumName(f.edt, db)) {
