@@ -510,6 +510,11 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`security_info` says that it covers security objects in code only.** Administrators can
+  change roles, duties and privileges in the client (Security configuration page). These
+  changes are stored in the database and were never included, but the reply did not say so. The
+  tool description and the summary of `mode="coverage"` do now.
+
 - **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
   file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
   of its methods. It now returns the declaration and, for each of its own methods, the

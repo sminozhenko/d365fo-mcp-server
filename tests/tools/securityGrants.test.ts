@@ -164,6 +164,10 @@ it('the totals count the names that the lines leave out', async () => {
   expect(text).toContain('Total roles with any access: 24\n');
 });
 
+it('the totals say that changes made in the client are not included', async () => {
+  expect(await coverage()).toMatch(/Total roles with any access: 0\n.*From code only: .*Security configuration/s);
+});
+
 describe('a version that does not know the table', () => {
   // What 1.28 runs when it re-indexes or deletes a duty or role: it never names security_grants.
   const deleteSymbol = (type: string, name: string) =>

@@ -304,6 +304,8 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
       const roleList = allRoles.slice(0, 5).join(', ');
       output += `  Roles: ${roleList}${allRoles.length > 5 ? ` (+${allRoles.length - 5} more)` : ''}\n`;
     }
+    // Administrators change roles, duties and privileges there; that is stored in the database.
+    output += `  From code only: changes made in the client (Security configuration page) are not included.\n`;
 
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {
