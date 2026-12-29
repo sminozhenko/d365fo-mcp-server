@@ -146,7 +146,7 @@ describe('the index', () => {
     ]);
   });
 
-  it('reads the privileges a role extension names as no duty', async () => {
+  it('reads the privileges a role extension names, and not as duties', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'role-extension-'));
     try {
       const file = path.join(dir, 'ContosoRentClerk.ContosoExt.xml');
@@ -157,7 +157,7 @@ describe('the index', () => {
       );
       const { data } = await new XppMetadataParser().parseExtensionFile(file, 'security-role-extension');
       expect(data!.duties).toEqual([]);
-      expect(data!.privileges).toBeUndefined();
+      expect(data!.privileges).toEqual(['ContosoRentView']);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

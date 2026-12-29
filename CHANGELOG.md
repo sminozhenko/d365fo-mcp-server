@@ -536,6 +536,18 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`security_info` finds the roles that get a privilege without a duty, and the roles that
+  contain other roles.** Both were left out, so a menu item showed too few roles or none.
+  Coverage now has `Role (direct): …` and "Roles that contain these roles"; the details of a
+  privilege have "Directly in Roles". `verify_d365fo_project` accepts such a role too. Needs a
+  full extraction (`EXTRACT_MODE=all`) and index build; until then only roles re-indexed since
+  are included. Restart all servers that share the index: an older one that re-indexes a role
+  removes these grants.
+
+- **The totals of `security_info(mode="coverage")` count every duty and role.** They counted only
+  the names printed above them, at most 5 duties per privilege and 3 roles per duty, so a menu
+  item with 40 roles could show a much lower total.
+
 - **`security_info` and `verify_d365fo_project` count the access that duty and role extensions
   give.** Privileges added by a duty extension and duties added by a role extension were left
   out: menu items showed too few roles or none, and a privilege could read "Used in Duties:

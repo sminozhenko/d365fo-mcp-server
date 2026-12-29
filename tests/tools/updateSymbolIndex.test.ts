@@ -654,8 +654,8 @@ describe('update_symbol_index security object re-indexing populates coverage tab
       c.sql.includes('INSERT OR IGNORE INTO security_duty_privileges'));
     expect(insertCalls).toHaveLength(2);
     expect(insertCalls.map(c => c.args)).toEqual([
-      ['MyDuty', 'MyPrivilegeOne', 'MyModel'],
-      ['MyDuty', 'MyPrivilegeTwo', 'MyModel'],
+      ['MyDuty', 'MyPrivilegeOne', 'MyModel', null],
+      ['MyDuty', 'MyPrivilegeTwo', 'MyModel', null],
     ]);
   });
 
@@ -680,7 +680,7 @@ describe('update_symbol_index security object re-indexing populates coverage tab
     const insertCall = recording.calls.find(c =>
       c.sql.includes('INSERT OR IGNORE INTO security_role_duties'));
     expect(insertCall).toBeDefined();
-    expect(insertCall!.args).toEqual(['MyRole', 'MyDuty', 'MyModel']);
+    expect(insertCall!.args).toEqual(['MyRole', 'MyDuty', 'MyModel', null]);
   });
 
   it('populates menu_item_targets from a menu-item-display file', async () => {

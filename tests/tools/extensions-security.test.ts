@@ -243,7 +243,11 @@ describe('get_security_artifact_info', () => {
       file_path: '/SecurityPrivileges/CustTableFullControl.xml',
     });
     db.stmt.all.mockReturnValue([
-      { entry_point_name: 'CustTable', object_type: 'MenuItemDisplay', access_level: 'Update', privilege_name: 'CustTableFullControl', duty_name: 'CustTableMaintain' },
+      {
+        entry_point_name: 'CustTable', object_type: 'MenuItemDisplay', access_level: 'Update',
+        privilege_name: 'CustTableFullControl', duty_name: 'CustTableMaintain',
+        from_name: 'SystemUser', to_name: 'CustTableFullControl',
+      },
     ]);
 
     const result = await securityArtifactInfoTool(

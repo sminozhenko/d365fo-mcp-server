@@ -96,6 +96,9 @@ function makeSecurityDb() {
     CREATE VIRTUAL TABLE symbols_fts USING fts5(name, type, parent_name, signature, description, tags);
     CREATE TABLE security_role_duties (role_name TEXT, duty_name TEXT, model TEXT, extension_name TEXT);
     CREATE TABLE security_duty_privileges (duty_name TEXT, privilege_name TEXT, model TEXT, extension_name TEXT);
+    CREATE TABLE security_grants (
+      from_type TEXT, from_name TEXT, to_type TEXT, to_name TEXT, model TEXT, extension_name TEXT
+    );
     CREATE TABLE security_privilege_entries (
       privilege_name TEXT, entry_point_name TEXT, object_type TEXT, access_level TEXT, model TEXT
     );

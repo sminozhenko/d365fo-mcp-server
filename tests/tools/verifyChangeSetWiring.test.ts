@@ -104,6 +104,24 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
     expect(row(text, 'ContosoPostItem')).toContain('✅ ContosoPostItemMaintain → CustTableMaintain → AccountsReceivableManager');
   });
 
+  it('accepts a standard role that names the privilege directly', async () => {
+    model('AxMenuItemDisplayExtension/CustTable.ContosoExt.xml',
+      '<AxMenuItemDisplayExtension><Name>CustTable.ContosoExt</Name></AxMenuItemDisplayExtension>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxMenuItemDisplayExtension\\CustTable.ContosoExt']);
+    const db = {
+      prepare: (sql: string) => ({
+        all: (...p: unknown[]) =>
+          sql.includes('security_privilege_entries') && p.includes('CustTable')
+            ? [{ entry_point_name: 'CustTable', privilege_name: 'CustTableFullControl', object_type: 'MenuItemDisplay', access_level: '' }]
+          : sql.includes("to_type = 'privilege'") && p.includes('CustTableFullControl')
+            ? [{ from_name: 'SystemUser', to_name: 'CustTableFullControl' }]
+          : [],
+      }),
+    };
+    const { text } = await run(['git:main'], { symbolIndex: { getReadDb: () => db } });
+    expect(row(text, 'CustTable.ContosoExt')).toContain('✅ CustTableFullControl → SystemUser');
+  });
+
   it('follows a menu item extension through the item it extends', async () => {
     model('AxMenuItemDisplayExtension/CustTable.ContosoExt.xml',
       '<AxMenuItemDisplayExtension><Name>CustTable.ContosoExt</Name></AxMenuItemDisplayExtension>');
