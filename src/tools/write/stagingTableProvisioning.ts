@@ -39,6 +39,7 @@ import {
 import { resolveEdtBaseType } from '../smart/generateSmartTable.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
 import { axTableFieldElement, normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
+import { hasSymbol, indexedFieldBaseType } from '../../utils/indexedFieldType.js';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { findD365FileViaIndex } from '../../utils/objectFileLookup.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
@@ -89,14 +90,6 @@ function edtEnumType(db: DbLike, edt: string, depth = 0): string | undefined {
     return row.enum_type || (row.extends ? edtEnumType(db, row.extends, depth + 1) : undefined);
   } catch {
     return undefined;
-  }
-}
-
-function hasSymbol(db: DbLike, name: string, type: string): boolean {
-  try {
-    return lookupSymbolsNocase(db, name, { types: [type], limit: 1 }).length > 0;
-  } catch {
-    return false;
   }
 }
 
@@ -193,9 +186,7 @@ async function resolveMappedField(
   if (!signature) return { reason: `${source} is not in the symbol index` };
 
   // The index stores the bare base type for a field that has neither an EDT nor an enum.
-  const primitive = hasSymbol(db, signature, 'edt') || hasSymbol(db, signature, 'enum') || isKernelEdt(signature)
-    ? undefined
-    : normalizeFieldBaseType(signature);
+  const primitive = indexedFieldBaseType(db, signature);
   if (primitive === 'Enum') return { reason: `${source} is an enum field and the index does not say which enum` };
   if (primitive === 'String') return { reason: `${source} is a string without an EDT, so its size is unknown` };
   if (primitive) return { field: { name: f.name, fieldType: axTableFieldElement(primitive) } };

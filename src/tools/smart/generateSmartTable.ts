@@ -18,6 +18,7 @@ import { resolveObjectPrefix, applyObjectPrefix, getObjectSuffix, applyObjectSuf
 import { ProjectFileManager } from '../../workspace/projectFile.js';
 import { extractModelFromProject, findProjectInSolution } from '../../utils/projectUtils.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
+import { indexedFieldBaseType } from '../../utils/indexedFieldType.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { scaffoldWriteRefusalResult } from '../write/writeAnchorGuard.js';
 import { upsertWrittenFileIntoIndex } from '../write/inlineIndexUpsert.js';
@@ -263,6 +264,8 @@ export async function handleGenerateSmartTable(
   let usedFallback = false; // true when fieldsHint was missing and generic defaults were used
 
   // Strategy 1: Copy from existing table
+  /** Copied strings without an EDT: the index has no size for them. */
+  const unsizedCopies = new Set<TableFieldSpec>();
   if (copyFrom) {
     console.log(`[generateSmartTable] Copying structure from: ${copyFrom}`);
     try {
@@ -278,10 +281,13 @@ export async function handleGenerateSmartTable(
         throw new Error(`Table "${copyFrom}" not found or has no indexed fields`);
       }
 
-      fields = dbFields.map((f: { name: string; signature: string }) => ({
-        name: f.name,
-        edt: f.signature || undefined,
-      }));
+      fields = dbFields.map(f => {
+        const type = f.signature ? indexedFieldBaseType(db, f.signature) : undefined;
+        if (!type) return { name: f.name, edt: f.signature || undefined };
+        const copied: TableFieldSpec = { name: f.name, type };
+        if (type === 'String') unsizedCopies.add(copied);
+        return copied;
+      });
 
       const dbRelations = db.prepare(`
         SELECT relation_name, target_table, constraint_fields FROM table_relations
@@ -492,6 +498,9 @@ export async function handleGenerateSmartTable(
   {
     const db = symbolIndex.getReadDb();
     for (const f of fields) {
+      if (unsizedCopies.has(f)) {
+        edtWarnings.push(`⚠️ Field "${f.name}" is a string without an EDT in ${copyFrom}, and the index does not have its size. Set StringSize on the new field.`);
+      }
       // A resolved "EDT" may actually be an enum name; an enum-backed field needs
       // AxTableFieldEnum + EnumType, not AxTableFieldString + ExtendedDataType.
       if (f.edt && !f.enumType && isEnumName(f.edt, db)) {

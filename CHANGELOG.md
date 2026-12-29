@@ -621,6 +621,16 @@ those are called out explicitly below.
   enum without a label gets one made from its name, also with `xmlContent`, and it is written
   to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
   `properties.label` is used when the XML of a table or enum has no label.
+- **The index has the right type for table fields without an EDT or enum.** They were all stored
+  as `String`: in one installation 3,396 of 5,580 such fields are another type, such as
+  `Int64` or `UtcDateTime`. `generate_object` for a table with `copyFrom` also took that type for
+  an EDT name and refused the table; it now copies the base type, and says when a string's size
+  is not known. Extract the metadata and build the index again to correct the stored types.
+
+- **A table whose file states a field's EDT twice is in the index with all its parts.** The build
+  stopped at that field, so the other fields, the methods and the indexes were missing. The first
+  EDT is used, as Microsoft's metadata API does. The build now also lists the objects it could not
+  store at its end. Build the index again to get the table.
 
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended

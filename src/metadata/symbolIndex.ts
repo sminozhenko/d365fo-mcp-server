@@ -2637,6 +2637,7 @@ export class XppSymbolIndex {
     }
 
     const startTime = Date.now();
+    this.skippedObjects = [];
 
     if (incrementalFts) {
       // Keep the FTS triggers live so each touched row maintains symbols_fts itself.
@@ -2739,8 +2740,23 @@ export class XppSymbolIndex {
       log.ok(`Indexed ${models.length} model(s) in ${duration}s (FTS rebuilt in ${ftsDuration}s)`);
     }
 
+    // Again at the end: the line at the object itself is lost between those of the models.
+    if (this.skippedObjects.length > 0) {
+      log.warn(`${this.skippedObjects.length} object(s) could not be indexed and are missing or incomplete:`);
+      for (const skipped of this.skippedObjects) log.detail(skipped);
+    }
+
     this.touchLastIndexed();
     for (const model of models) this.setModelSyncedAt(model, startedAt);
+  }
+
+  /** Objects the running build could not store, with the reason. */
+  private skippedObjects: string[] = [];
+
+  private reportSkipped(object: string, error: unknown): void {
+    const line = `${object}: ${error instanceof Error ? error.message : error}`;
+    this.skippedObjects.push(line);
+    log.warn(`Skipped ${line}`);
   }
 
   /**
@@ -2841,7 +2857,7 @@ export class XppSymbolIndex {
         // Mine property distribution for data-driven BP rules (standard models only)
         if (type === 'table') this.recordTablePropertyStats(data, model);
       } catch (error) {
-        log.warn(`Skipped ${type} ${file}: ${error instanceof Error ? error.message : error}`);
+        this.reportSkipped(`${type} ${file}`, error);
       }
     }
   }
@@ -2869,7 +2885,7 @@ export class XppSymbolIndex {
           { recordStats: true },
         );
       } catch (error) {
-        log.warn(`Skipped form ${file}: ${error instanceof Error ? error.message : error}`);
+        this.reportSkipped(`form ${file}`, error);
       }
     }
   }
