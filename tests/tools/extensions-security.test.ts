@@ -267,7 +267,7 @@ describe('get_security_artifact_info', () => {
       file_path: '/SecurityDuties/CustTableMaintain.xml',
     });
     db.stmt.all.mockReturnValue([
-      { privilege_name: 'CustTableFullControl', entry_point_name: 'CustTable', duty_name: 'CustTableMaintain', role_name: 'SalesClerk' },
+      { from_name: 'CustTableMaintain', to_name: 'CustTableFullControl', privilege_name: 'CustTableFullControl', entry_point_name: 'CustTable' },
     ]);
 
     const result = await securityArtifactInfoTool(
@@ -308,8 +308,8 @@ describe('get_security_coverage_for_object', () => {
       .mockReturnValueOnce([{ name: 'SalesTable', type: 'form', model: 'ApplicationSuite' }]) // canonical name
       .mockReturnValueOnce([{ menu_item_name: 'SalesTableOpen', menu_item_type: 'display' }])
       .mockReturnValueOnce([{ entry_point_name: 'SalesTableOpen', privilege_name: 'SalesTableView' }])
-      .mockReturnValueOnce([{ privilege_name: 'SalesTableView', duty_name: 'SalesOrderView' }])
-      .mockReturnValueOnce([{ duty_name: 'SalesOrderView', role_name: 'SalesClerk' }]);
+      .mockReturnValueOnce([{ to_name: 'SalesTableView', from_name: 'SalesOrderView' }])
+      .mockReturnValueOnce([{ to_name: 'SalesOrderView', from_name: 'SalesClerk' }]);
 
     const result = await securityCoverageInfoTool(
       req('get_security_coverage_for_object', { objectName: 'SalesTable', objectType: 'form' }),

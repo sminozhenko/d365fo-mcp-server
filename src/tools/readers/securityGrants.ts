@@ -6,7 +6,7 @@
  * stored under the duty or role they extend, with the extension in extension_name.
  */
 
-import { type GrantStore, grantStore, type SecurityKind } from '../../metadata/securityGrantRows.js';
+import type { SecurityKind } from '../../metadata/securityGrantRows.js';
 import { groupByName } from '../../utils/groupByName.js';
 
 export type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
@@ -22,8 +22,7 @@ export interface Granted {
 export const grantText = (g: Granted): string =>
   g.extensions.length > 0 ? `${g.name} (from ${g.extensions.join(', ')})` : g.name;
 
-export const dutiesOfPrivileges = (db: ReadDb, privileges: string[]) =>
-  holdersOf(db, 'duty', 'privilege', privileges);
+export const dutiesOfPrivileges = (db: ReadDb, privileges: string[]) => holdersOf(db, 'duty', 'privilege', privileges);
 
 export const privilegesOfDuties = (db: ReadDb, duties: string[]) => heldBy(db, 'duty', 'privilege', duties);
 
@@ -83,29 +82,29 @@ export function distinctNames(items: Iterable<{ name: string }>): string[] {
 }
 
 /** Who grants each of `names`. */
-function holdersOf(db: ReadDb, holder: SecurityKind, held: SecurityKind, names: string[]) {
-  const store = grantStore(holder, held);
-  return readGrants(db, store, { from: store.toColumn, to: store.fromColumn }, names);
-}
+const holdersOf = (db: ReadDb, holder: SecurityKind, held: SecurityKind, names: string[]) =>
+  readGrants(db, holder, held, { from: 'to_name', to: 'from_name' }, names);
 
 /** What each of `names` grants. */
-function heldBy(db: ReadDb, holder: SecurityKind, held: SecurityKind, names: string[]) {
-  const store = grantStore(holder, held);
-  return readGrants(db, store, { from: store.fromColumn, to: store.toColumn }, names);
-}
+const heldBy = (db: ReadDb, holder: SecurityKind, held: SecurityKind, names: string[]) =>
+  readGrants(db, holder, held, { from: 'from_name', to: 'to_name' }, names);
 
-/** Grants per name in `names`, keyed by the caller's spelling and sorted by name. */
+/**
+ * Grants per name in `names`, keyed by the caller's spelling and sorted by name. Always of two
+ * given types: a role, a duty and a privilege can share a name.
+ */
 function readGrants(
   db: ReadDb,
-  { table, ofTypes }: GrantStore,
+  holder: SecurityKind,
+  held: SecurityKind,
   { from, to }: { from: string; to: string },
   names: string[],
 ): Map<string, Granted[]> {
   if (names.length === 0) return new Map();
   const rows = db
     .prepare(
-      `SELECT ${from}, ${to}, extension_name FROM ${table}
-       WHERE ${from} IN (${names.map(() => '?').join(',')}) AND ${ofTypes}
+      `SELECT ${from}, ${to}, extension_name FROM security_grants
+       WHERE ${from} IN (${names.map(() => '?').join(',')}) AND from_type = '${holder}' AND to_type = '${held}'
        ORDER BY ${to}, extension_name`,
     )
     .all(...names) as Array<Record<string, string | null>>;

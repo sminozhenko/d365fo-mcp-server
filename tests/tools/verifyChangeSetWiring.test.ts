@@ -96,8 +96,8 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
       '<Name>ContosoPostItemMaintain</Name></AxSecurityPrivilegeReference></Privileges></AxSecurityDutyExtension>');
     const db = {
       prepare: (sql: string) => ({
-        all: (...p: unknown[]) => sql.includes('security_role_duties') && p.includes('CustTableMaintain')
-          ? [{ duty_name: 'CustTableMaintain', role_name: 'AccountsReceivableManager' }] : [],
+        all: (...p: unknown[]) => sql.includes("to_type = 'duty'") && p.includes('CustTableMaintain')
+          ? [{ to_name: 'CustTableMaintain', from_name: 'AccountsReceivableManager' }] : [],
       }),
     };
     const { text } = await run(['git:main'], { symbolIndex: { getReadDb: () => db } });
@@ -113,7 +113,7 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
         all: (...p: unknown[]) =>
           sql.includes('security_privilege_entries') && p.includes('CustTable')
             ? [{ entry_point_name: 'CustTable', privilege_name: 'CustTableFullControl', object_type: 'MenuItemDisplay', access_level: '' }]
-          : sql.includes("to_type = 'privilege'") && p.includes('CustTableFullControl')
+          : sql.includes("from_type = 'role' AND to_type = 'privilege'") && p.includes('CustTableFullControl')
             ? [{ from_name: 'SystemUser', to_name: 'CustTableFullControl' }]
           : [],
       }),
@@ -131,10 +131,10 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
         all: (...p: unknown[]) =>
           sql.includes('security_privilege_entries') && p.includes('CustTable')
             ? [{ entry_point_name: 'CustTable', privilege_name: 'CustTableFullControl', object_type: 'MenuItemDisplay', access_level: '' }]
-          : sql.includes('security_duty_privileges') && p.includes('CustTableFullControl')
-            ? [{ privilege_name: 'CustTableFullControl', duty_name: 'CustTableMaintain' }]
-          : sql.includes('security_role_duties') && p.includes('CustTableMaintain')
-            ? [{ duty_name: 'CustTableMaintain', role_name: 'AccountsReceivableManager' }]
+          : sql.includes("from_type = 'duty'") && p.includes('CustTableFullControl')
+            ? [{ to_name: 'CustTableFullControl', from_name: 'CustTableMaintain' }]
+          : sql.includes("to_type = 'duty'") && p.includes('CustTableMaintain')
+            ? [{ to_name: 'CustTableMaintain', from_name: 'AccountsReceivableManager' }]
           : [],
       }),
     };

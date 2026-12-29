@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { insertGrant, type SecurityKind } from '../../src/metadata/securityGrantRows';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { XppMetadataParser } from '../../src/metadata/xmlParser';
 import { menuItemInfoTool } from '../../src/tools/readers/menuItemInfo';
@@ -18,16 +19,14 @@ let index: XppSymbolIndex;
 
 const symbol = (name: string, type: string) =>
   index.addSymbol({ name, type: type as any, filePath: `/${type}/${name}.xml`, model: 'ContosoCore' });
+const grant = (fromType: SecurityKind, from: string, toType: SecurityKind, to: string, extension: string | null, model = extension ? 'ContosoExt' : 'ContosoCore') => {
+  const [sql, ...params] = insertGrant({ fromType, from, toType, to, extension }, model);
+  index.db.prepare(sql).run(...params);
+};
 const dutyGrant = (duty: string, privilege: string, extension: string | null = null) =>
-  index.db
-    .prepare(
-      'INSERT INTO security_duty_privileges (duty_name, privilege_name, model, extension_name) VALUES (?, ?, ?, ?)',
-    )
-    .run(duty, privilege, extension ? 'ContosoExt' : 'ContosoCore', extension);
+  grant('duty', duty, 'privilege', privilege, extension);
 const roleGrant = (role: string, duty: string, extension: string | null = null) =>
-  index.db
-    .prepare('INSERT INTO security_role_duties (role_name, duty_name, model, extension_name) VALUES (?, ?, ?, ?)')
-    .run(role, duty, extension ? 'ContosoExt' : 'ContosoCore', extension);
+  grant('role', role, 'duty', duty, extension);
 
 async function ask(tool: (r: any, c: any) => Promise<any>, args: object, bridge?: object): Promise<string> {
   const result = await tool(
@@ -137,12 +136,10 @@ describe('the index', () => {
       filePath: file,
       model: 'ContosoExt',
     });
-    index.db
-      .prepare('INSERT INTO security_duty_privileges (duty_name, privilege_name, model) VALUES (?, ?, ?)')
-      .run('ContosoRentInquire', 'ContosoRentPost', 'ContosoExt');
+    grant('duty', 'ContosoRentInquire', 'privilege', 'ContosoRentPost', null, 'ContosoExt');
     index.removeSymbolsByFile(file);
-    expect(index.db.prepare('SELECT privilege_name, extension_name FROM security_duty_privileges').all()).toEqual([
-      { privilege_name: 'ContosoRentPost', extension_name: null },
+    expect(index.db.prepare("SELECT to_name, extension_name FROM security_grants WHERE from_type = 'duty'").all()).toEqual([
+      { to_name: 'ContosoRentPost', extension_name: null },
     ]);
   });
 

@@ -500,6 +500,14 @@ those are called out explicitly below.
 
 ### Changed
 
+- **The symbol index keeps all security grants in one table, `security_grants`.** It replaces
+  `security_duty_privileges` and `security_role_duties`. An existing index is changed when a
+  server opens it, without a re-index. Update all servers that share the index together: one of
+  version 1.28 or older finds no duties and roles in it, or fails with "no such table" if it
+  was running during the change. What it re-indexes loses grants for all servers, until a
+  current one indexes that duty, role or extension again. To go back to an older version,
+  build the index again.
+
 - **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
   file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
   of its methods. It now returns the declaration and, for each of its own methods, the
@@ -541,8 +549,7 @@ those are called out explicitly below.
   Coverage now has `Role (direct): …` and "Roles that contain these roles"; the details of a
   privilege have "Directly in Roles". `verify_d365fo_project` accepts such a role too. Needs a
   full extraction (`EXTRACT_MODE=all`) and index build; until then only roles re-indexed since
-  are included. Restart all servers that share the index: an older one that re-indexes a role
-  removes these grants.
+  are included.
 
 - **The totals of `security_info(mode="coverage")` count every duty and role.** They counted only
   the names printed above them, at most 5 duties per privilege and 3 roles per duty, so a menu

@@ -165,7 +165,7 @@ it('the totals count the names that the lines leave out', async () => {
 });
 
 describe('a version that does not know the table', () => {
-  // What 1.28 runs when it re-indexes or deletes a role: it never names security_grants.
+  // What 1.28 runs when it re-indexes or deletes a duty or role: it never names security_grants.
   const deleteSymbol = (type: string, name: string) =>
     index.db.prepare('DELETE FROM symbols WHERE file_path COLLATE NOCASE IN (?)').run(`/${type}/${name}.xml`);
   const left = () =>
@@ -183,6 +183,19 @@ describe('a version that does not know the table', () => {
     expect(left()).toEqual(['ContosoRentView', 'ContosoRentClerk']);
     deleteSymbol('security-role-extension', 'ContosoRentClerk.ContosoExt');
     expect(left()).toEqual(['ContosoRentClerk']);
+  });
+
+  it('leaves no grants of a duty or duty extension behind, and keeps those of a role with its name', () => {
+    symbol('ContosoRentClerk', 'security-duty');
+    symbol('ContosoRentClerk.ContosoExt', 'security-duty-extension');
+    grant('duty ContosoRentClerk', 'privilege ContosoRentView');
+    grant('duty ContosoRentClerk', 'privilege ContosoRentPost', 'ContosoRentClerk.ContosoExt');
+    grant('role ContosoRentClerk', 'duty ContosoRentInquire');
+    grant('role ContosoRentClerk', 'duty ContosoRentMaintain', 'ContosoRentClerk.ContosoExt');
+    deleteSymbol('security-duty', 'ContosoRentClerk');
+    expect(left()).toEqual(['ContosoRentPost', 'ContosoRentInquire', 'ContosoRentMaintain']);
+    deleteSymbol('security-duty-extension', 'ContosoRentClerk.ContosoExt');
+    expect(left()).toEqual(['ContosoRentInquire', 'ContosoRentMaintain']);
   });
 
   it.each(['ON', 'OFF'])('leaves none when it replaces the symbol, recursive_triggers %s', setting => {
