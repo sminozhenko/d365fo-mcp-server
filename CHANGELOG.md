@@ -558,6 +558,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`object_patterns` no longer shows editable form data sources as not editable.** Form
+  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
+  but the index stored a missing value as No, so almost every data source showed ❌ for
+  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
+  correct the stored forms, extract the metadata again and rebuild the index; one form is
+  corrected by `update_symbol_index`.
+
 - **The server no longer deletes a good symbol index because of the word "malformed" in its
   path.** Any error at startup that named such a path, for example that the index is locked,
   was taken for a damaged file, and the server replaced the index with an empty one. Now only
