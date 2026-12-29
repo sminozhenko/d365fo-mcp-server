@@ -665,6 +665,8 @@ export class XppSymbolIndex {
       this.configureConnections();
       this.initializeDatabase();
       refuseChangesMadeMeanwhile(this.db);
+      // After the check: it can start a worker that goes on writing to the file.
+      if (!this.deferFilePathIndexes) this.ensureDeferredIndexes();
       // Everyday writes wait up to 5 s, e.g. for a WAL checkpoint that races with a reader.
       for (const c of connections) c.pragma('busy_timeout = 5000');
     } catch (e) {
@@ -1110,10 +1112,6 @@ export class XppSymbolIndex {
     `);
     // Not in an older index: there the table would hold only what was re-indexed since.
     if (!this.db.prepare('SELECT 1 FROM symbols LIMIT 1').get()) this.markLabelUsesComplete();
-
-    if (!this.deferFilePathIndexes) {
-      this.ensureDeferredIndexes();
-    }
   }
 
   /**

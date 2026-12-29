@@ -8,7 +8,8 @@
  * database that is up to date: all steps run at every open.
  *
  * A step that removes, renames or reinterprets what older servers read also needs a line in
- * BREAKING_INDEX_CHANGES (breakingIndexChanges.ts).
+ * BREAKING_INDEX_CHANGES (breakingIndexChanges.ts). It must cope with an empty old table next
+ * to the new one: an older server that starts at the same moment can create it again.
  */
 
 import { isCorruptDatabaseError } from '../database/corruption.js';

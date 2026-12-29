@@ -162,7 +162,11 @@ describe('names of breaking index changes', () => {
   });
 
   it('refuses an index that another server changes while this one opens it', () => {
-    const prototype = XppSymbolIndex.prototype as unknown as { initializeDatabase(): void };
+    const prototype = XppSymbolIndex.prototype as unknown as {
+      initializeDatabase(): void;
+      ensureDeferredIndexes(): void;
+    };
+    const indexBuild = vi.spyOn(prototype, 'ensureDeferredIndexes');
     const initialize = prototype.initializeDatabase;
     const spy = vi.spyOn(prototype, 'initializeDatabase').mockImplementation(function (this: XppSymbolIndex) {
       const other = openRaw();
@@ -172,7 +176,9 @@ describe('names of breaking index changes', () => {
     });
     try {
       expect(errorOf(openIndex)).toBeInstanceOf(UnknownIndexChangeError);
+      expect(indexBuild).not.toHaveBeenCalled(); // it can start a worker that writes to the file
     } finally {
+      indexBuild.mockRestore();
       spy.mockRestore();
     }
   });
