@@ -296,8 +296,8 @@ export async function handleGenerateSmartTable(
         if (!stored) {
           edtWarnings.push(`⚠️ Field "${f.name}": the index says String without an EDT, but the file of ${copyFrom} could not be read. An index built by an older version says so for every base type: check the type and the size.`);
         } else if (type === 'String') {
-          const size = /<StringSize>\s*(\d+)/.exec(stored.body)?.[1];
-          edtWarnings.push(`⚠️ Field "${f.name}" is a string without an EDT. Its size is not copied: ${size ? `set StringSize to ${size}, as in ${copyFrom}` : `${copyFrom} states no StringSize, so both have the default`}.`);
+          const size = /<StringSize>\s*(-?\d+)/.exec(stored.body)?.[1];
+          edtWarnings.push(`⚠️ Field "${f.name}" is a string without an EDT. Its size is not copied: ${size ? `set StringSize to ${size}${size === '-1' ? ' (unlimited)' : ''}, as in ${copyFrom}` : `${copyFrom} states no StringSize, so both have the default`}.`);
         }
         return { name: f.name, type };
       });

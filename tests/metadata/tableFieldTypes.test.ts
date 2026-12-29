@@ -97,7 +97,8 @@ describe('copyFrom of a table with such fields', () => {
       await parse(
         field('Int64', 'ChannelRef') +
           field('Int', 'Position') +
-          field('String', 'Note', '<StringSize>60</StringSize>'),
+          field('String', 'Note', '<StringSize>60</StringSize>') +
+          field('String', 'Payload', '<StringSize>-1</StringSize>'),
       ),
     );
     const text = await copyPreview();
@@ -111,6 +112,7 @@ describe('copyFrom of a table with such fields', () => {
       );
     }
     expect(text).toContain('set StringSize to 60, as in ContosoRentTable');
+    expect(text).toContain('set StringSize to -1 (unlimited), as in ContosoRentTable');
     expect(text).not.toContain('not found in indexed metadata');
   });
 
