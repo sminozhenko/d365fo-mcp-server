@@ -161,6 +161,22 @@ describe('names of breaking index changes', () => {
     db.exec('ROLLBACK');
   });
 
+  it('refuses an index that another server changes while this one opens it', () => {
+    const prototype = XppSymbolIndex.prototype as unknown as { initializeDatabase(): void };
+    const initialize = prototype.initializeDatabase;
+    const spy = vi.spyOn(prototype, 'initializeDatabase').mockImplementation(function (this: XppSymbolIndex) {
+      const other = openRaw();
+      other.exec(`INSERT INTO _index_meta VALUES ('index-change:contoso-later-change', '2026-01-01')`);
+      other.close();
+      initialize.call(this);
+    });
+    try {
+      expect(errorOf(openIndex)).toBeInstanceOf(UnknownIndexChangeError);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('leaves a missing, empty, damaged or locked file to the normal open', () => {
     expect(unknownIndexChanges(dbPath)).toEqual([]);
     expect(fs.existsSync(dbPath)).toBe(false);

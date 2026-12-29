@@ -17,7 +17,10 @@ import Database from '../database/sqlite.js';
  * object kind is no such change. Never remove or rename a line: files keep the names. On a
  * merge conflict keep the lines of both sides, in any order.
  */
-export const BREAKING_INDEX_CHANGES: readonly string[] = ['security-grants-one-table'];
+// biome-ignore format: one name per line
+export const BREAKING_INDEX_CHANGES: readonly string[] = [
+  'security-grants-one-table',
+];
 
 const KEY_PREFIX = 'index-change:';
 
@@ -29,7 +32,7 @@ export class UnknownIndexChangeError extends Error {
   ) {
     super(
       `The symbol index ${file} has a change that this version of the server does not know ` +
-        `(${unknown.join(', ')}). This server changed nothing. Update this server, or give it an index of its own (DB_PATH).`,
+        `(${unknown.join(', ')}). This server does not use it. Update this server, or give it an index of its own (DB_PATH).`,
     );
     this.name = 'UnknownIndexChangeError';
   }
@@ -69,6 +72,16 @@ export function refuseUnknownIndexChanges(dbPath: string): void {
 }
 
 /**
+ * Throws when a change that this server does not know was made to the open index. Call it when
+ * the index is ready for use: another server may have changed it since the first check, and the
+ * initialization creates a table that was renamed again, empty.
+ */
+export function refuseChangesMadeMeanwhile(db: Database): void {
+  const unknown = unknownOf(storedChanges(db));
+  if (unknown.length > 0) throw new UnknownIndexChangeError(unknown, db.name);
+}
+
+/**
  * Store the names of this server's changes in the file. Call it before the upgrade steps: if
  * one is interrupted, servers that do not know the change already refuse the file. Checks
  * again under the write lock, because another server may have changed the file since.
@@ -80,9 +93,8 @@ export function recordIndexChanges(db: Database): void {
 
   db.transaction(
     () => {
+      refuseChangesMadeMeanwhile(db);
       const current = storedChanges(db);
-      const unknown = unknownOf(current);
-      if (unknown.length > 0) throw new UnknownIndexChangeError(unknown, db.name);
       db.exec('CREATE TABLE IF NOT EXISTS _index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       const add = db.prepare('INSERT INTO _index_meta (key, value) VALUES (?, ?)');
       for (const name of missing(current)) add.run(KEY_PREFIX + name, new Date().toISOString());

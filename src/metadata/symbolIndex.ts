@@ -18,7 +18,7 @@ import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
 import { createSecurityGrants } from './securityGrantRows.js';
 import { moveOldGrants, upgradeReferenceTables } from './schemaUpgrades.js';
-import { recordIndexChanges, refuseUnknownIndexChanges } from './breakingIndexChanges.js';
+import { recordIndexChanges, refuseChangesMadeMeanwhile, refuseUnknownIndexChanges } from './breakingIndexChanges.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -664,6 +664,7 @@ export class XppSymbolIndex {
       recordIndexChanges(this.db);
       this.configureConnections();
       this.initializeDatabase();
+      refuseChangesMadeMeanwhile(this.db);
       // Everyday writes wait up to 5 s, e.g. for a WAL checkpoint that races with a reader.
       for (const c of connections) c.pragma('busy_timeout = 5000');
     } catch (e) {
