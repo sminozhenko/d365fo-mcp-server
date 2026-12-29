@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Breaking
+
+- **Update all servers that share a symbol index together; 1.28 and older cannot use an index
+  that this version has opened.** All security grants are now in one table, `security_grants`,
+  instead of `security_duty_privileges` and `security_role_duties`. An existing index is changed
+  when a server opens it, without a re-index. An older server then finds no duties and roles in
+  it, or fails with "no such table" if it was running during the change. What it re-indexes
+  loses grants for all servers, until a current one indexes that duty, role or extension again.
+  To go back to an older version, build the index again.
+
 ### Added
 
 - **`d365fo_file(action="create")` writes workflow providers.** New object types
@@ -499,14 +509,6 @@ those are called out explicitly below.
   can include them.
 
 ### Changed
-
-- **The symbol index keeps all security grants in one table, `security_grants`.** It replaces
-  `security_duty_privileges` and `security_role_duties`. An existing index is changed when a
-  server opens it, without a re-index. Update all servers that share the index together: one of
-  version 1.28 or older finds no duties and roles in it, or fails with "no such table" if it
-  was running during the change. What it re-indexes loses grants for all servers, until a
-  current one indexes that duty, role or extension again. To go back to an older version,
-  build the index again.
 
 - **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
   file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
