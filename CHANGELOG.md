@@ -653,6 +653,14 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Objects deleted while the server was not running leave the symbol index.** A full build
+  stores the files of a custom model relative to the packages folder, and both the start-up
+  check and `update_symbol_index(model)` looked for deleted files among full paths only. A
+  deleted object of such a model stayed in `search` and other replies until the next full
+  build. It is now removed at the next start or `update_symbol_index(model)` call; no new build
+  is needed. `REINDEX_ON_READ` skipped the same files, so a read could answer from old rows; it
+  now re-indexes them when they changed.
+
 - **`validate_code` and `run_bp_check` find an extension by its name.** A name such as
   `CustTable.ContosoExt` was reported as not in the symbol index, with or without its type,
   although `search` found it. The lookup accepted only objects without a base object.
