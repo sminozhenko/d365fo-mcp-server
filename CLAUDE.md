@@ -80,6 +80,16 @@ exception: `writeFormSymbols` in `src/metadata/symbolIndex.ts`).
 `tests/metadata/reindexMatchesBuild.test.ts` compares the two ways and fails when a folder, table
 or column has no example. Add to its exception lists only what does not come from an object's file.
 
+## Opening a file whose path comes from the symbol index
+
+`file_path` can be relative to the packages folder
+(`ContosoExt/ContosoExt/AxEnum/ContosoStatus.xml`): a full build stores custom models that
+way, while a re-index of one file stores the full path. Never open it as it is. Resolve it
+with `resolveIndexedFilePath` (`src/utils/packagesRoot.ts`), or read the object with
+`readIndexedXml` (`src/utils/indexedXmlLookup.ts`). A file that cannot be read means
+"unknown", not "nothing found". Test with a relative path, as in
+`tests/tools/relativeIndexedPaths.test.ts`.
+
 ## Changing a table of the symbol index that older servers read
 
 Servers of different versions can open the same index file. When a change removes or renames a
@@ -97,13 +107,3 @@ and without an error.
 
 `tests/metadata/breakingIndexChanges.test.ts` fails when a table or column disappears, and when
 a new one is not in `tests/fixtures/indexTables.ts`. It does not notice another meaning.
-
-## Opening a file whose path comes from the symbol index
-
-`file_path` can be relative to the packages folder
-(`ContosoExt/ContosoExt/AxEnum/ContosoStatus.xml`): a full build stores custom models that
-way, while a re-index of one file stores the full path. Never open it as it is. Resolve it
-with `resolveIndexedFilePath` (`src/utils/packagesRoot.ts`), or read the object with
-`readIndexedXml` (`src/utils/indexedXmlLookup.ts`). A file that cannot be read means
-"unknown", not "nothing found". Test with a relative path, as in
-`tests/tools/relativeIndexedPaths.test.ts`.

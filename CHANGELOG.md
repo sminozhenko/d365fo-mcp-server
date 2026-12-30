@@ -40,6 +40,24 @@ those are called out explicitly below.
 
 ### Added
 
+- **Four new `validate_code` rules catch X++ and metadata that the compiler rejects.**
+  `INT002`: an abstract method or a delegate that ends with `;` instead of an empty body, which
+  stops the build with "'{' expected". `SEL019`: two of `forupdate`, `optimisticlock`,
+  `pessimisticlock` and `repeatableread` on one buffer, which are mutually exclusive.
+  `XML013`: an enabled table index with a field that has `SaveContents = No`, a compile error
+  from 10.0.50 on. `MOD001` (warning): the `client` or `server` modifier, also an error from
+  10.0.50 on. The three error rules report nothing on 1.1 million shipped methods and 18,474
+  shipped tables.
+
+- **Three new knowledge topics: `computed-columns`, `ai-tools-custom-api` and
+  `business-logic-idioms`.** The first covers `SysComputedColumn` in views and entities,
+  including that the method runs at synchronization and not per row. The second covers X++
+  classes that agents call as Dataverse Custom APIs (`ICustomAPI`). The third covers the
+  helpers shipped code uses most: country checks, refreshing the caller, marked records, the
+  current worker, unit conversion. They were chosen by how often shipped code uses them, and
+  every example was compiled. `caching` gains `SysTransactionScopeCache` and `error-handling`
+  the standard retry of transient connection errors.
+
 - **A server refuses a symbol index that has a change it does not know.** Before, an older
   server opened an index that a newer one had changed, answered "0 roles" from tables that had
   moved, and wrote to the file. The index now stores the names of such changes. A server that
@@ -54,6 +72,16 @@ those are called out explicitly below.
   `workflowTypes`, the workflow types that may use the provider. Without `workflowTypes` it is
   offered for all types, and the reply says so. `get_knowledge` (topic `workflow`) names the
   interface each kind implements.
+
+- **`get_workspace_info` says which database sync the last UDE deploy asked for.** The
+  `## UDE environment` section said that the last deploy ended and when, but not whether
+  it synced the database, so a field missing online could not be told from one that was
+  never synced. A new `Sync requested` line says none, full, whole modules, or the objects
+  by name (`only these objects - Tables: ContosoRentTable`, the first 10, then a count).
+  It is read from the environment's own package record (`msprov_fnopackage`), so it covers
+  deploys from Visual Studio too. It states the request; the `Last deploy` line above says
+  whether that deploy succeeded. The line is left out when the record cannot be read
+  within 3 seconds. Nothing to configure.
 
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
@@ -522,6 +550,27 @@ those are called out explicitly below.
   changes are stored in the database and were never included, but the reply did not say so. The
   tool description and the summary of `mode="coverage"` do now.
 
+- **`search` finds fragments inside X++ names faster.** When the full-text search
+  finds nothing, the server now checks a short list of candidates from a trigram
+  index. Broad fragments and searches during the upgrade can still use the previous
+  scan. The extra index builds automatically on first open, in the background for
+  large databases. When several servers share one database, the first one builds it
+  and the others skip it. It uses additional disk space. Repeated searches reuse a
+  bounded set of results until the index changes. Model settings and file checks stay
+  live. No manual reindex needed. If the index is ever damaged,
+  `npm run db-maintenance -- repair-fts` drops it and the next start builds it again.
+
+- **Looking up labels in a large label file is faster.** `labels(action="info")`
+  reuses the list of file paths until the labels database changes. Each lookup
+  still checks the files on disk. A lookup by ID and model now seeks by ID even
+  when SQLite has no statistics yet. No reindex needed.
+
+- **`find_references` can stop after enough matching methods are found.** Without
+  a cross-reference database, the server now reads matching row IDs directly from
+  the full-text indexes. A method matching both the preview and full source counts
+  once. When a limit cuts off results, the subset can change because matches now
+  arrive in row ID order. No reindex needed.
+
 - **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
   file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
   of its methods. It now returns the declaration and, for each of its own methods, the
@@ -565,12 +614,40 @@ those are called out explicitly below.
   pass takes 0.07 s. A file that changed within the last two seconds is still read every
   time, so two changes in the same instant are both seen, as 1.28.0 made sure.
 
-- **`object_patterns` no longer shows editable form data sources as not editable.** Form
-  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
-  but the index stored a missing value as No, so almost every data source showed ❌ for
-  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
-  correct the stored forms, extract the metadata again and rebuild the index; one form is
-  corrected by `update_symbol_index`.
+- **Six `generate_object` code patterns no longer generate X++ that cannot compile.** Every
+  template was built with xppc. `dimension-controller` extended a class that does not exist; it
+  now generates a helper that sets, merges and combines dimensions, and says which form control
+  to use. `display-menu-controller` broke the signature of `MenuFunction`; it is now a plain
+  class with `main()`. `custom-telemetry` used two missing logger classes; it now uses
+  `SysApplicationInsightsTelemetryLogger`. `er-custom-function` used attributes that do not
+  exist; extending the ER expression language is no longer supported, so it generates a class
+  for an ER *Class* data source. `feature-class` failed on an ambiguous `FeatureStateProvider`,
+  and `business-event` called its contract with an argument it did not take. `form-handler` no
+  longer puts an event handler in an extension class.
+
+- **Knowledge examples and rules that named missing members, or did not compile, are
+  corrected.** All were compiled with xppc: `CustTable.Name` (not a field),
+  `SalesFormLetter.postInvoice`, `SalesTable.SalesBalance`, the query `CustTableListPage`, the
+  configuration key `WHSAdvanced`, `getAttributeRecId`, `getValueRecId`, `mergeValues` and
+  `toString` of `DimensionAttributeValueSetStorage`, the XLSX example, and abstract methods
+  written with `;`. Wrong statements are corrected too: `forupdate optimisticlock` was called
+  the default pattern although the compiler rejects it, `LedgerDimension` was said to point to
+  `DimensionAttributeValue` (it is `DimensionAttributeValueCombination`), a record was said to
+  be committed in `FormDataSource.write()`, and `telemetry` recommended `SysGlobalTelemetry`,
+  obsolete since 12/2023.
+
+- **The advice under a truncated answer no longer names parameters the tool does not have.**
+  `validate_code`, `run_bp_check`, `get_workspace_info`, `analyze_code` and
+  `verify_d365fo_project` told the caller to page with `methodOffset` or `fieldsOffset`, which
+  belong to `get_object_info`. Each answer now says what narrows that tool.
+
+- **A tile, menu, KPI or workflow object is indexed when a comment in its file holds the text
+  `<![CDATA[`.** The index build removed code, comments and processing instructions one after
+  the other, so such a comment took everything up to the end of the next code block with it,
+  the name included, and the object was left out. They are now found in one pass. No re-index
+  is needed unless an object is missing. The calls suggested by `generate_object` for a
+  report and by a write that could not update the index now give their values as JSON strings,
+  so a path has doubled backslashes there.
 
 - **The server no longer deletes a good symbol index because of the word "malformed" in its
   path.** Any error at startup that named such a path, for example that the index is locked,
@@ -622,12 +699,11 @@ those are called out explicitly below.
   rebuild the index to get it. Until then the reply says how many reports were not
   searched.
 
-- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
-  uses.** It made one from the name of the table or enum, or from `properties.label`, even
-  when the XML had a label, and could add that label file to the project. Now a new table or
-  enum without a label gets one made from its name, also with `xmlContent`, and it is written
-  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
-  `properties.label` is used when the XML of a table or enum has no label.
+- **A search right after one containing a stray quote no longer loses results.** A query
+  such as `a"b` is not valid full-text syntax, and SQLite reported its error again on the
+  next search as well, whatever that one asked for. That search then fell back to matching
+  names only and missed objects found by description, label or parent. Each search now
+  only sees its own error. No reindex needed.
 
 - **The index has the right type for table fields without an EDT or enum.** They were all stored
   as `String`: in one installation 3,396 of 5,580 such fields are another type, such as
@@ -642,6 +718,50 @@ those are called out explicitly below.
 
 - **The index build lists the objects it could not store after the last model.** Before, each
   was only named between the progress lines of the models, where it was easy to miss.
+
+- **`tfvc` no longer picks the TF.exe of SQL Server Management Studio when Visual Studio is
+  installed.** SSMS 22 ships its own TF.exe and `vswhere` can list it before Visual Studio, but
+  it does not know the workspace: `history` and `workitem` failed with
+  `TFVC_COLLECTION_UNKNOWN` and `status` with "Unable to determine the source control
+  server.". SSMS is now ignored. With several versions of Visual Studio installed, the server
+  uses the first whose TF.exe knows the workspace of the files, trying the newest first.
+  `d365fo_file(action="undo")` and `get_workspace_info(changes=true)` do the same. A
+  configured `tfvc.tfPath` still wins, and one set only to work around this can be removed.
+
+- **`tfvc` says which TF.exe failed to read the workspace, and why.** It only asked for
+  `D365FO_TFVC_COLLECTION`, which does not help `history`, `view` and `diff` with a version:
+  they need the folder mappings too. The answer now has the path of the TF.exe, its exit code
+  and output, and points to `tfvc.tfPath`. When the mappings cannot be read, these three
+  actions answer `TFVC_WORKSPACE_UNKNOWN` (or `TFVC_UNMAPPED` when TF.exe finds no
+  workspace for the folder).
+
+- **Every installed Visual Studio version is found, and the newest is tried first.** Without
+  `vswhere`, `tfvc` looked only in the folders of Visual Studio 2022 and 2019, so it missed
+  Visual Studio 2026, whose folder is named `18`. The lookup now reads the version folders
+  instead of a fixed list, so a later version needs no update. The Power Platform Tools and
+  project template lookups use the same list. Project auto-detection also looks in
+  `Documents\Visual Studio 18\Projects`, no longer only in the folder of Visual Studio 2022,
+  and most messages and instructions that apply to any version no longer name Visual Studio
+  2022.
+
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, even
+  when the XML had a label, and could add that label file to the project. Now a new table or
+  enum without a label gets one made from its name, also with `xmlContent`, and it is written
+  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
+  `properties.label` is used when the XML of a table or enum has no label.
+
+- **`object_patterns` no longer shows editable form data sources as not editable.** Form
+  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
+  but the index stored a missing value as No, so almost every data source showed ❌ for
+  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
+  correct the stored forms, extract the metadata again and rebuild the index; one form is
+  corrected by `update_symbol_index`.
+
+- **`get_knowledge` no longer describes a range and a `QueryFilter` on an outer join the wrong
+  way round.** A range on the child keeps the unmatched parents (it goes into `ON`); a filter
+  drops them (`WHERE`). The entry said the opposite, so check queries written from it. It
+  now also covers how ranges and filters combine, empty filters and filters on exists joins.
 
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
@@ -797,6 +917,7 @@ those are called out explicitly below.
   `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
   packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
   enums are read, a built-in list answers and it is only a warning.
+
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
   call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
@@ -873,6 +994,7 @@ those are called out explicitly below.
   the new findings first and then the known ones, each marked `known: true`. The list still
   ends at 100 entries; `newFindings` and `knownFindings` count all of them. Without
   `showKnown` nothing changes.
+
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
   `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
@@ -913,6 +1035,7 @@ those are called out explicitly below.
   declaration, with its parent classes and extensions, from the copy in the index or from the
   file. A misspelled constant is still an error and names the closest one. When no declaration
   can be read, it is a warning that does not refuse the write. No re-index needed.
+
 - **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
   looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
   provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
@@ -1075,6 +1198,44 @@ those are called out explicitly below.
   database (`index.dbPath`), and the reply still gives the path. The server deletes copies
   there that are older than 30 days. Files that earlier versions left in the packages folder
   are not touched: delete them yourself when you no longer need them.
+
+### Security
+
+- **`axdb_sql` no longer reads bank and card numbers, government and tax IDs, birth dates
+  and other private details, HR, pay, health and leave data, email, phone and postal
+  addresses, or credentials unless you allow it.** The tool connects to SQL with Windows
+  authentication, around D365FO security roles and data security policies, so an agent
+  misled by text it had read (prompt injection) could read any table, and what it reads
+  goes to the AI provider. The new setting `sql.blockedData` (`D365FO_SQL_BLOCKED_DATA`)
+  lists tables (`VENDBANKACCOUNT*`) and columns (`*.*EMAIL`, in every table that has one)
+  that a query may not use. The built-in list also covers the content of the database log,
+  attachments and emails; names, account numbers and RecIds stay readable. A blocked query
+  fails with `AXDB_DATA_BLOCKED`, checked on the tables and columns SQL Server resolves.
+  `SELECT *` on a table with a blocked column is refused too (`CUSTTABLE`, `VENDTABLE`,
+  `SALESTABLE`, `PURCHTABLE`, `PROJTABLE` and `DIRPARTYTABLE` among them): name the
+  columns. To read such data for debugging, take one entry off (`default,-*.*EMAIL`), or
+  set `none`; `default,CONTOSO*` adds your own tables. This limits what can leak through
+  the tool; it does not detect prompt injection. **If you use `axdb_sql`, rebuild the
+  bridge** (`dotnet build bridge/D365MetadataBridge -c Release`) and restart: queries are
+  refused with `SQL_BRIDGE_OUTDATED` until then, because an older bridge ignores the list.
+  See [AXDB_SQL.md](docs/AXDB_SQL.md#sensitive-tables-and-columns). (#1600)
+
+- **Every place that offers or reports `axdb_sql` now says that what the agent reads is
+  sent to your AI provider:** setup, `config sql`, `doctor`, the tool's description,
+  contract and `status`, and the docs. Where you turn it on, it also says to mask real,
+  unmasked data first or look it up yourself. `status` also says when `sql.blockedData` is
+  switched off. The agent is told to say where rows go before its first query. (#1600)
+
+- **`d365fo-mcp config sql` asks whether to keep sensitive data blocked.** Answer no for a
+  masked or demo database, and the agent can read every business table again; this writes
+  `none` to `sql.blockedData`. A list of your own stays when you answer yes. (#1600)
+
+- **Agents no longer read AxDB through a terminal, a script or a SQL client on their own,
+  or suggest it.** That route skips `sql.blockedData`. If you ask for it, the agent first
+  says where the rows go and waits for your yes. Until now scripts were only ruled out
+  because they hang in Visual Studio, which other clients can ignore. **Copy
+  `.github/copilot-instructions.md` (or your `CLAUDE.md` made from it) to your workspace
+  again** to get the rule; it is guidance, not a lock. (#1600)
 
 ### Dependencies
 
