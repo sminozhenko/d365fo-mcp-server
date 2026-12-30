@@ -11,20 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const packages = vi.hoisted(() => ({ root: '', other: '' }));
 
-vi.mock('../../src/utils/packagesRoot', async orig => {
-  const actual = await orig<typeof import('../../src/utils/packagesRoot')>();
-  return {
-    ...actual,
-    // The detected roots, with a foreign one first.
-    resolveIndexedFilePath: (file: string, opts: object = {}) =>
-      actual.resolveIndexedFilePath(file, { roots: [packages.other, packages.root], ...opts }),
-  };
-});
 vi.mock('../../src/utils/configManager', async orig => ({
   ...(await orig<typeof import('../../src/utils/configManager')>()),
   getConfigManager: () => ({
     ensureLoaded: async () => undefined,
-    getWorkspaceInfoDiagnostics: async () => ({ customPackagesPath: packages.root, packagePath: null }),
+    getWorkspaceInfoDiagnostics: async () => ({ customPackagesPath: packages.other, packagePath: packages.root }),
     getPackagePath: () => packages.root,
     getCustomPackagesPath: async () => null,
     getMicrosoftPackagesPath: async () => null,
@@ -58,6 +49,12 @@ function writeEnum(name: string, value: string, modifiedAgo: number, root = pack
   );
   const at = new Date(Date.now() - modifiedAgo);
   fs.utimesSync(file, at, at);
+}
+
+/** A row with a full path, as a single-file re-index writes it: it says where the model is. */
+function indexWithFullPath(name: string): void {
+  writeEnum(name, 'Open', 2 * HOUR);
+  index.addSymbol({ name, type: 'enum', model: 'ContosoExt', filePath: onDisk(name) });
 }
 
 /** The row a full build writes for a custom object. */
@@ -112,9 +109,10 @@ describe('a deleted file whose path is stored relative', () => {
   it('counts as deleted although another packages folder has a file at that path', async () => {
     indexAsBuilt('ContosoGone');
     writeEnum('ContosoGone', 'Open', 2 * HOUR, packages.other);
+    indexWithFullPath('ContosoAnchor');
 
     await reindexChangedModels(['ContosoExt'], context());
-    expect(indexedNames()).toEqual(['ContosoKept']);
+    expect(indexedNames()).toEqual(['ContosoAnchor', 'ContosoKept']);
   });
 
   it('is not reported as removed when the packages folder has another name', async () => {
@@ -164,13 +162,21 @@ describe('REINDEX_ON_READ with a path stored relative', () => {
     expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
   });
 
-  it('reads the file of the configured packages folder, not of a detected one', async () => {
+  it("reads the file in the model's folder, not a copy in another packages folder", async () => {
     writeEnum('ContosoKept', 'Returned', 0);
     writeEnum('ContosoKept', 'Foreign', 0, packages.other);
+    indexWithFullPath('ContosoAnchor');
 
     expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).not.toBeNull();
     const rows = index.db.prepare(`SELECT file_path FROM symbols WHERE name = 'ContosoKept'`).all();
     expect(rows).toEqual([{ file_path: onDisk('ContosoKept') }]);
+  });
+
+  it('does not claim a re-index when the packages folder has another name', async () => {
+    packages.root = path.join(temp, 'Metadata');
+    writeEnum('ContosoKept', 'Returned', 0);
+
+    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
   });
 
   it('leaves an unchanged file alone', async () => {

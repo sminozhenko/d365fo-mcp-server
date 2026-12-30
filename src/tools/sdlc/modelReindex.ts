@@ -31,16 +31,6 @@ const SKIPPED_DIRS = new Set(['bin', '.git', 'xppmetadata']);
 /** How many re-indexed object names the reply lists before summarising. */
 const LISTED_NAMES = 10;
 
-/** The package roots of this workspace, in the order a custom model is looked for. */
-export async function workspacePackageRoots(): Promise<string[]> {
-  let roots: Array<string | null> = [];
-  try {
-    const info = await getConfigManager().getWorkspaceInfoDiagnostics();
-    roots = [info.customPackagesPath, ...additionalMetadataRoots(), info.packagePath];
-  } catch { roots = additionalMetadataRoots(); /* nothing else is configured */ }
-  return roots.filter((r): r is string => !!r);
-}
-
 /**
  * The model's metadata folder (`…\<Package>\<Model>`).
  *
@@ -62,8 +52,13 @@ export async function resolveModelFolder(
     }
   }
 
-  for (const root of await workspacePackageRoots()) {
-    if (!fs.existsSync(root)) continue;
+  let roots: Array<string | null> = [];
+  try {
+    const info = await getConfigManager().getWorkspaceInfoDiagnostics();
+    roots = [info.customPackagesPath, ...additionalMetadataRoots(), info.packagePath];
+  } catch { roots = additionalMetadataRoots(); /* nothing else is configured */ }
+  for (const root of roots) {
+    if (!root || !fs.existsSync(root)) continue;
     let packages: fs.Dirent[] = [];
     try { packages = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
     for (const pkg of packages) {
@@ -75,6 +70,19 @@ export async function resolveModelFolder(
     }
   }
   return null;
+}
+
+/**
+ * The full path of a file the index stores for the model in `folder`, or null when it
+ * cannot be told. A full build stores custom files relative to PackagesLocalDirectory.
+ * Such a path is resolved only when the model's folder is in a folder of that name:
+ * removeSymbolsByFile finds a relative row only then, so elsewhere its rows would stay.
+ */
+export function storedModelFile(filePath: string, folder: string): string | null {
+  if (path.isAbsolute(filePath)) return filePath;
+  const packagesRoot = path.dirname(path.dirname(folder));
+  if (path.basename(packagesRoot).toLowerCase() !== 'packageslocaldirectory') return null;
+  return path.join(packagesRoot, filePath);
 }
 
 /**
@@ -151,15 +159,9 @@ export async function reindexModel(model: string, context: XppServerContext, opt
 
   // Rows for files that are gone: what the symbols table holds for the model, the
   // label files under the folder (labels are not symbols), and files recorded but
-  // never symbolised (an empty label file). Only paths under this folder qualify — a
-  // foreign path cannot be judged here, and treating it as deleted would drop rows that
-  // are still true.
-  //
-  // A full build stores custom files relative to PackagesLocalDirectory. They are judged
-  // only when this model's folder is in a folder of that name: removeSymbolsByFile finds
-  // a relative row only then, and the file would be reported as removed on every run.
-  const packagesRoot = path.dirname(path.dirname(folder));
-  const judgeRelative = path.basename(packagesRoot).toLowerCase() === 'packageslocaldirectory';
+  // never symbolised (an empty label file). Only paths under this folder
+  // qualify — any other path cannot be judged here, and treating it as deleted would
+  // drop rows that are still true.
   const folderKey = folder.toLowerCase() + path.sep;
   const known = new Map<string, string>();
   for (const fp of [
@@ -167,8 +169,8 @@ export async function reindexModel(model: string, context: XppServerContext, opt
     ...(symbolIndex.getIndexedFilePaths?.(model) ?? []),
     ...(symbolIndex.getAllLabelFilePaths?.() ?? []),
   ]) {
-    const full = judgeRelative && !path.isAbsolute(fp) ? path.join(packagesRoot, fp) : fp;
-    if (!known.has(full.toLowerCase())) known.set(full.toLowerCase(), full);
+    const full = storedModelFile(fp, folder);
+    if (full && !known.has(full.toLowerCase())) known.set(full.toLowerCase(), full);
   }
   const deleted = [...known.values()].filter(fp =>
     fp.toLowerCase().startsWith(folderKey) && !fs.existsSync(fp));

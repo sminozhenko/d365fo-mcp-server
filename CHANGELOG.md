@@ -653,11 +653,12 @@ those are called out explicitly below.
 
 ### Fixed
 
-- **The start-up check and `update_symbol_index(model)` remove deleted objects also after a full
-  build.** It stores the files of a custom model relative to `PackagesLocalDirectory`, and only
-  full paths were checked. `search` kept listing a deleted object, marked STALE, and
-  `validate_object_naming` reported its name as taken, until the next full build. No new build
-  is needed. `REINDEX_ON_READ` skipped the same files; it now re-indexes them when they changed.
+- **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
+  a full build.** A full build stores the files of a custom model relative to
+  `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
+  object, marked STALE for its exact name, and `validate_object_naming` reported the name as
+  taken. No new build is needed. `REINDEX_ON_READ` skipped the same files; it now re-indexes
+  them when they changed.
 
 - **`validate_code` and `run_bp_check` find an extension by its name.** A name such as
   `CustTable.ContosoExt` was reported as not in the symbol index, with or without its type,
