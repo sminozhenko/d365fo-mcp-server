@@ -117,6 +117,24 @@ describe('a deleted file whose path is stored relative', () => {
     expect(indexedNames()).toEqual(['ContosoKept']);
   });
 
+  it('is not reported as removed when the packages folder has another name', async () => {
+    packages.root = path.join(temp, 'Metadata');
+    writeEnum('ContosoKept', 'Open', 2 * HOUR);
+    indexAsBuilt('ContosoGone');
+
+    expect(await reindexChangedModels(['ContosoExt'], context())).toEqual([]);
+    expect(indexedNames()).toEqual(['ContosoGone', 'ContosoKept']);
+  });
+
+  it('is removed when the configured path spells the packages folder in another case', async () => {
+    packages.root = path.join(temp, 'case', 'packageslocaldirectory');
+    writeEnum('ContosoKept', 'Open', 2 * HOUR);
+    indexAsBuilt('ContosoGone');
+
+    await reindexChangedModels(['ContosoExt'], context());
+    expect(indexedNames()).toEqual(['ContosoKept']);
+  });
+
   it("is left alone when it belongs to another model's folder", async () => {
     index.addSymbol({
       name: 'ContosoElsewhere',
@@ -144,6 +162,15 @@ describe('REINDEX_ON_READ with a path stored relative', () => {
     expect(rows).toEqual([{ file_path: onDisk('ContosoKept') }]);
 
     expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
+  });
+
+  it('reads the file of the configured packages folder, not of a detected one', async () => {
+    writeEnum('ContosoKept', 'Returned', 0);
+    writeEnum('ContosoKept', 'Foreign', 0, packages.other);
+
+    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).not.toBeNull();
+    const rows = index.db.prepare(`SELECT file_path FROM symbols WHERE name = 'ContosoKept'`).all();
+    expect(rows).toEqual([{ file_path: onDisk('ContosoKept') }]);
   });
 
   it('leaves an unchanged file alone', async () => {

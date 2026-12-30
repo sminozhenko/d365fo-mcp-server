@@ -26,7 +26,7 @@ import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
 import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
-import { resolveModelFolder, workspaceCustomModels } from './modelReindex.js';
+import { resolveModelFolder, workspaceCustomModels, workspacePackageRoots } from './modelReindex.js';
 
 const flag = (name: string) => process.env[name]?.trim().toLowerCase() === 'true';
 export const reindexOnReadEnabled = () => flag('REINDEX_ON_READ');
@@ -82,7 +82,10 @@ export async function reindexIfChangedOnRead(
   try {
     const hit = lookupSymbolNocase(context.symbolIndex.getReadDb(), name, types);
     if (!hit?.model || !hit.file_path || !isCustomModel(hit.model)) return null;
-    const file = resolveIndexedFilePath(hit.file_path);
+    // The configured roots, not the detected ones: the row must not move to another copy.
+    const file = path.isAbsolute(hit.file_path)
+      ? hit.file_path
+      : resolveIndexedFilePath(hit.file_path, { roots: await workspacePackageRoots() });
     if (!fileChangedSinceIndexed(context.symbolIndex, file, hit.model)) return null;
     const result = await indexOneFile(file, context);
     if (result.isError) return null;
