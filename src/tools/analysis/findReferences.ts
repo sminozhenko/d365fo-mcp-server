@@ -801,12 +801,12 @@ async function findReferencesCore(
     // On 'error'/'unavailable' fall through to the FTS heuristic instead of reporting
     // a confident "0 references" we can't stand behind.
     if (memberScoped && bridgeOutcome.status === 'empty') {
-      const onPath = isAotPath ? methodOfPath(cleanTargetName) : null;
-      const method = onPath ?? (owner && !owner.includes('.') && memberSegments.includes('Methods')
-        ? { container: undefined, owner, method: memberName } : null);
+      const ofOwner = owner && !owner.includes('.') && wantsMethod
+        ? { owner, method: memberName, maybeField: targetType !== 'method' } : null;
+      const method = isAotPath ? methodOfPath(cleanTargetName) : ofOwner;
       // Only X++ code calls a method, so a zero from metadata alone stands.
       const inherited = xref && method && referencedFrom !== 'metadata'
-        ? await inheritedCallers(xref, symbolIndex.getReadDb(), method.owner, method.method, method.container)
+        ? await inheritedCallers(xref, symbolIndex.getReadDb(), method)
         : null;
       if (extensionMethodsUnresolved && owner) {
         const own = buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel);

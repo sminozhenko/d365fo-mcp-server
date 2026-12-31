@@ -30,12 +30,13 @@ those are called out explicitly below.
 
 ### Fixed
 
-- **`find_references` no longer answers 0 for a method that the object only inherits.** The
-  cross-reference database records a call of `InventTransOrigin.insert` under `Common`, and one of
-  `DirPerson.insert` under its parent table. The reply now says that the callers are not known,
-  where the calls are recorded and how many there are (`recordedUnder`, `recordedUnderTotal`;
-  `searched` is false and `total` is left out). It covers tables, maps, views, data entities and
-  classes. A 0 for a method that the object declares stays. Nothing to configure.
+- **`find_references` no longer answers 0 for a method that a table or class inherits from its
+  parent or from `Common`.** The cross-reference database records a call of
+  `InventTransOrigin.insert` under `Common`, one of `DirPerson.insert` under its parent table. The
+  reply now says that the callers are not known, where the references are and how many
+  (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
+  maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
+  the reply for a method that an extension class adds or wraps.
 
 ## [1.29.0] — 2026-12-31
 

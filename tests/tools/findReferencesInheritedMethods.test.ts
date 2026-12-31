@@ -40,6 +40,10 @@ beforeAll(async () => {
   add('ContosoNoFile', 'table');
   method('ContosoParty', 'insert');
   await table('ContosoOwn');
+  add('ContosoPlain', 'form');
+  add('ContosoPlain', 'query');
+  add('ContosoFormOnly', 'form');
+  add('Caption', 'field', { parentName: 'ContosoPlain' });
   method('ContosoOwn', 'insert');
   add('ContosoMap', 'map', { extendsClass: 'common' });
   add('ContosoEntity', 'view', { signature: 'data-entity' });
@@ -59,7 +63,7 @@ afterAll(async () => {
 
 type Refs = Record<string, number | 'throws' | 'error'>;
 
-async function run(args: Record<string, unknown>, refs: Refs, mode?: 'write-only') {
+async function run(args: Record<string, unknown>, refs: Refs, mode?: 'write-only', totalCapped = false) {
   const findReferences = vi.fn(async (objectPath: string) => {
     const n = refs[objectPath] ?? 0;
     if (n === 'throws') throw new Error('timeout');
@@ -73,7 +77,14 @@ async function run(args: Record<string, unknown>, refs: Refs, mode?: 'write-only
       callerClass: `Caller${i}`,
       callerMethod: 'run',
     }));
-    return { objectPath, count: references.length, total: n, metadataTotal: 0, references };
+    return {
+      objectPath,
+      count: references.length,
+      total: n,
+      metadataTotal: 0,
+      ...(totalCapped ? { totalCapped } : {}),
+      references,
+    };
   });
   const ctx = {
     symbolIndex: index,
@@ -135,6 +146,7 @@ describe('find_references — a method the table inherits from Common', () => {
     const insert = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 7 });
     expect(insert.text).toContain('`write()`');
     expect(insert.text).toContain('insert_recordset');
+    expect(insert.text).toContain('`doInsert()`');
     const remove = await run({ targetName: 'ContosoPlain.delete' }, { '/Tables/Common/Methods/delete': 7 });
     expect(remove.text).toContain('delete_from');
     expect(remove.text).not.toContain('`write()`');
@@ -184,6 +196,24 @@ describe('find_references — a method a parent declares', () => {
   });
 });
 
+describe('find_references — what the number covers', () => {
+  it('names `next` for a class only: in a table extension it is recorded under the table', async () => {
+    const table = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 9 });
+    expect(table.text).toContain('`super()`');
+    expect(table.text).not.toContain('`next`');
+    const cls = await run({ targetName: 'ContosoLeaf.parmCaption' }, { '/Classes/ContosoBase/Methods/parmCaption': 9 });
+    expect(cls.text).toContain('`next`');
+  });
+
+  it('marks a lower bound in the JSON too', async () => {
+    const exact = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 9 });
+    expect(exact.json).not.toHaveProperty('recordedUnderTotalIsLowerBound');
+    const capped = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 20000 }, undefined, true);
+    expect(capped.text).toContain('at least 20000');
+    expect(capped.json).toMatchObject({ recordedUnderTotal: 20000, recordedUnderTotalIsLowerBound: true });
+  });
+});
+
 describe('find_references — zeros that stay', () => {
   const zero = { searched: true, total: 0 };
 
@@ -216,6 +246,26 @@ describe('find_references — zeros that stay', () => {
     expect(
       (await run({ targetName: 'ContosoPlain.insert', referencedFrom: 'metadata' }, { [COMMON_INSERT]: 9 })).json,
     ).toMatchObject(zero);
+  });
+
+  it.each(['/Forms/ContosoPlain/Methods/dataSource', '/Queries/ContosoPlain/Methods/dataSource'])(
+    'a form or query with the name of a table: %s',
+    async targetName => {
+      const { json } = await run({ targetName }, { '/Tables/Common/Methods/dataSource': 377 });
+      expect(json).toMatchObject(zero);
+    },
+  );
+
+  it('an owner the index has only as another kind of object', async () => {
+    const { json } = await run({ targetName: 'ContosoFormOnly.insert', targetType: 'method' }, { [COMMON_INSERT]: 9 });
+    expect(json).toMatchObject(zero);
+  });
+
+  it('an unused field with the name of a method of Common, unless a method is asked for', async () => {
+    const refs = { '/Tables/Common/Methods/caption': 91, '/Tables/Common/Methods/Caption': 91 };
+    expect((await run({ targetName: 'ContosoPlain.caption' }, refs)).json).toMatchObject(zero);
+    const asMethod = await run({ targetName: 'ContosoPlain.Caption', targetType: 'method' }, refs);
+    expect(asMethod.json).toMatchObject({ searched: false, recordedUnderTotal: 91 });
   });
 
   it('Common itself is not looked up twice', async () => {
