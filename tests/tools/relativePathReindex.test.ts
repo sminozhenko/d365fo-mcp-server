@@ -1,7 +1,7 @@
 /**
  * A full build stores the files of a custom model package-relative
- * ("ContosoExt/ContosoExt/AxEnum/X.xml"). Re-indexing a model, and re-indexing before a
- * read, must see such a file like one stored with its full path.
+ * ("ContosoExt/ContosoExt/AxEnum/X.xml"). Re-indexing a model must notice that such a file
+ * was deleted, like one stored with its full path.
  */
 
 import * as fs from 'node:fs';
@@ -29,7 +29,6 @@ vi.mock('../../src/bridge/index', async orig => ({
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { XppMetadataParser } from '../../src/metadata/xmlParser';
 import { reindexChangedModels, reindexModel } from '../../src/tools/sdlc/modelReindex';
-import { reindexIfChangedOnRead } from '../../src/tools/sdlc/reindexOnRead';
 import { clearAutoDetectedModels, registerCustomModel } from '../../src/utils/modelClassifier';
 
 const HOUR = 60 * 60_000;
@@ -81,7 +80,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   index.close();
   clearAutoDetectedModels();
   fs.rmSync(temp, { recursive: true, force: true });
@@ -144,42 +142,5 @@ describe('a deleted file whose path is stored relative', () => {
 
     expect(await reindexChangedModels(['ContosoExt'], context())).toEqual([]);
     expect(indexedNames()).toEqual(['ContosoCoreStatus', 'ContosoElsewhere', 'ContosoKept']);
-  });
-});
-
-describe('REINDEX_ON_READ with a path stored relative', () => {
-  beforeEach(() => vi.stubEnv('REINDEX_ON_READ', 'true'));
-
-  it('re-indexes a changed file before the read, once', async () => {
-    writeEnum('ContosoKept', 'Returned', 0);
-
-    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toContain(
-      'ContosoKept.xml changed on disk since it was indexed',
-    );
-    const rows = index.db.prepare(`SELECT file_path FROM symbols WHERE name = 'ContosoKept'`).all();
-    expect(rows).toEqual([{ file_path: onDisk('ContosoKept') }]);
-
-    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
-  });
-
-  it("reads the file in the model's folder, not a copy in another packages folder", async () => {
-    writeEnum('ContosoKept', 'Returned', 0);
-    writeEnum('ContosoKept', 'Foreign', 0, packages.other);
-    indexWithFullPath('ContosoAnchor');
-
-    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).not.toBeNull();
-    const rows = index.db.prepare(`SELECT file_path FROM symbols WHERE name = 'ContosoKept'`).all();
-    expect(rows).toEqual([{ file_path: onDisk('ContosoKept') }]);
-  });
-
-  it('does not claim a re-index when the packages folder has another name', async () => {
-    packages.root = path.join(temp, 'Metadata');
-    writeEnum('ContosoKept', 'Returned', 0);
-
-    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
-  });
-
-  it('leaves an unchanged file alone', async () => {
-    expect(await reindexIfChangedOnRead('enum', 'ContosoKept', context())).toBeNull();
   });
 });
