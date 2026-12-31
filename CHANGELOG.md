@@ -36,7 +36,7 @@ those are called out explicitly below.
   reply now says that the callers are not known, where the references are and how many
   (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
   maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
-  the reply for a method that an extension class adds or wraps.
+  the reply for one that an extension class adds or wraps, or only a kernel class declares.
 
 ## [1.29.0] — 2026-12-31
 

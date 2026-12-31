@@ -11,7 +11,7 @@ import { recordBridgeFailure } from '../../bridge/bridgeFailure.js';
 import { XREF_ROW_CAP } from '../../bridge/bridgeAdapter.js';
 import { declaresMember, findDeclaringAncestor } from '../../utils/inheritanceChain.js';
 import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
-import { lookupSymbolNocase, type DbLike, type SymbolHit } from '../../utils/symbolLookup.js';
+import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import type { XrefSource } from '../../xref/xrefSource.js';
 import { inheritanceParent } from '../sdlc/udeProjectSync.js';
 
@@ -45,7 +45,7 @@ export interface InheritedCallers {
 }
 
 interface RecordedPlace {
-  /** The type that declares the method; Common stands for all types that nobody declares it for. */
+  /** The type that declares the method, or Common when no parent does. */
   type: string;
   container: 'Tables' | 'Classes';
   ownerIndexed: boolean;
@@ -114,7 +114,7 @@ async function recordedPlace(db: DbLike, target: MethodTarget): Promise<Recorded
   const only = container && OWNER_TYPES[container.toLowerCase()];
   if (container && !only) return null; // a form or query does not get its methods from Common
 
-  const hit: SymbolHit | undefined = lookupSymbolNocase(db, owner, only ? [only] : ['table', 'map', 'view', 'class']);
+  const hit = lookupSymbolNocase(db, owner, only ? [only] : ['table', 'map', 'view', 'class']);
   if (!hit) {
     // Not in the index at all, or there as another kind of object, whose methods are elsewhere.
     return only === 'class' || lookupSymbolNocase(db, owner) ? null : placeForUnknownOwner(owner, method);
@@ -171,8 +171,8 @@ function nextStep(owner: string, method: string, place: RecordedPlace): string {
   if (place.type !== 'Common') return `\`find_references\` on \`${place.type}.${method}\` lists these references.`;
   return (
     `\`find_references\` on \`${owner}\` with referencedFrom "code" lists the code that declares or uses it. ` +
-    `Look for the callers there; code that works through a map, a data entity or a \`Common\` variable is not ` +
-    `in it, and for a heavily used object it is only a sample.`
+    `Most callers are among it. Missing can be code with a variable declared outside the method, or one of a ` +
+    `map, a data entity or \`Common\`; for a heavily used object the list is only a sample.`
   );
 }
 
