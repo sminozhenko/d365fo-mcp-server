@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`find_references` no longer answers 0 for a method that the object only inherits.** The
+  cross-reference database records a call of `InventTransOrigin.insert` under `Common`, and one of
+  `DirPerson.insert` under its parent table. The reply now says that the callers are not known,
+  where the calls are recorded and how many there are (`recordedUnder`, `recordedUnderTotal`;
+  `searched` is false and `total` is left out). It covers tables, maps, views, data entities and
+  classes. A 0 for a method that the object declares stays. Nothing to configure.
+
 ## [1.29.0] — 2026-12-31
 
 Update all servers that share a symbol index together (see *Breaking*). Then rebuild the C# bridge
