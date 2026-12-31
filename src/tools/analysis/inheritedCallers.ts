@@ -170,9 +170,10 @@ function otherWrites(method: string): string {
 function nextStep(owner: string, method: string, place: RecordedPlace): string {
   if (place.type !== 'Common') return `\`find_references\` on \`${place.type}.${method}\` lists these references.`;
   return (
-    `\`find_references\` on \`${owner}\` with referencedFrom "code" lists the code that declares or uses it. ` +
-    `Most callers are among it. Missing can be code with a variable declared outside the method, or one of a ` +
-    `map, a data entity or \`Common\`; for a heavily used object the list is only a sample.`
+    `\`find_references\` on \`${owner}\` with referencedFrom "code" lists the code that declares or uses it, ` +
+    `not which method that code calls: confirm a caller in its source. Missing can be code with a ` +
+    `variable declared outside the method, or one of a map, a data entity or \`Common\`; for a heavily ` +
+    `used object the list is only a sample.`
   );
 }
 

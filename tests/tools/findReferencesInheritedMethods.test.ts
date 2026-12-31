@@ -132,6 +132,11 @@ describe('find_references — a method the table inherits from Common', () => {
     expect(json).toMatchObject({ searched: false, recordedUnderTotal: 7 });
   });
 
+  it('says that the suggested list does not show which method is called', async () => {
+    const { text } = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 9 });
+    expect(text).toContain('not which method that code calls: confirm a caller in its source');
+  });
+
   it('answers an AOT path the same way', async () => {
     const { json } = await run({ targetName: '/Tables/ContosoPlain/Methods/insert' }, { [COMMON_INSERT]: 7 });
     expect(json).toMatchObject({ searched: false, recordedUnder: COMMON_INSERT });
