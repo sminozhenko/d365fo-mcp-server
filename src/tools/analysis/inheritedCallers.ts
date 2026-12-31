@@ -45,7 +45,7 @@ export interface InheritedCallers {
 }
 
 interface RecordedPlace {
-  /** The type that declares the method, or Common when no parent does. */
+  /** The type that declares the method, or Common when no parent is known to. */
   type: string;
   container: 'Tables' | 'Classes';
   ownerIndexed: boolean;
@@ -171,9 +171,9 @@ function nextStep(owner: string, method: string, place: RecordedPlace): string {
   if (place.type !== 'Common') return `\`find_references\` on \`${place.type}.${method}\` lists these references.`;
   return (
     `\`find_references\` on \`${owner}\` with referencedFrom "code" lists the code that declares or uses it, ` +
-    `not which method that code calls: confirm a caller in its source. Missing can be code with a ` +
-    `variable declared outside the method, or one of a map, a data entity or \`Common\`; for a heavily ` +
-    `used object the list is only a sample.`
+    `not which method that code calls: confirm a caller in its source. It can miss calls on \`this\` ` +
+    `in the object's own methods, on a variable declared outside the method, and through a map, a data ` +
+    `entity or \`Common\`; for a heavily used object it is only a sample.`
   );
 }
 

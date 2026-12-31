@@ -132,9 +132,10 @@ describe('find_references — a method the table inherits from Common', () => {
     expect(json).toMatchObject({ searched: false, recordedUnderTotal: 7 });
   });
 
-  it('says that the suggested list does not show which method is called', async () => {
+  it('says what the suggested list does not show', async () => {
     const { text } = await run({ targetName: 'ContosoPlain.insert' }, { [COMMON_INSERT]: 9 });
     expect(text).toContain('not which method that code calls: confirm a caller in its source');
+    expect(text).toContain("It can miss calls on `this` in the object's own methods, on a variable declared outside");
   });
 
   it('answers an AOT path the same way', async () => {
