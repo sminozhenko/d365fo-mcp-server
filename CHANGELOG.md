@@ -37,6 +37,11 @@ those are called out explicitly below.
   (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
   maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
   the reply for one that an extension class adds or wraps, or only a kernel class declares.
+- **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
+  a full build.** A full build stores the files of a custom model relative to
+  `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
+  object, marked STALE for its exact name, and `validate_object_naming` reported the name as
+  taken. No new build is needed.
 
 ## [1.29.0] — 2026-12-31
 
