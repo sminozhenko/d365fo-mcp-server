@@ -23,9 +23,10 @@ import { isCustomModel } from '../../utils/modelClassifier.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { symbolTypesFor } from '../../utils/indexedXmlLookup.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
+import { isAotSourcePath, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
-import { resolveModelFolder, storedModelFile, workspaceCustomModels } from './modelReindex.js';
+import { resolveModelFolder, workspaceCustomModels } from './modelReindex.js';
 
 const flag = (name: string) => process.env[name]?.trim().toLowerCase() === 'true';
 export const reindexOnReadEnabled = () => flag('REINDEX_ON_READ');
@@ -65,20 +66,6 @@ function checkableTypes(objectType: string): string[] | null {
   return symbolTypesFor(objectType);
 }
 
-/** Model folders found so far, per index: finding one reads the packages folder. */
-const modelFolders = new WeakMap<Index, Map<string, string>>();
-
-/** The full path of an indexed file, or null when it cannot be told (see storedModelFile). */
-async function fullPathOf(filePath: string, model: string, context: XppServerContext): Promise<string | null> {
-  if (path.isAbsolute(filePath)) return filePath;
-  const known = modelFolders.get(context.symbolIndex) ?? new Map<string, string>();
-  modelFolders.set(context.symbolIndex, known);
-  const folder = known.get(model) ?? await resolveModelFolder(model, context);
-  if (!folder) return null;
-  known.set(model, folder);
-  return storedModelFile(filePath, folder);
-}
-
 /**
  * Re-index the object's file when it changed since it was indexed, and return the
  * note the reply carries; null when the feature is off or nothing changed. Never
@@ -94,9 +81,10 @@ export async function reindexIfChangedOnRead(
   if (!types) return null;
   try {
     const hit = lookupSymbolNocase(context.symbolIndex.getReadDb(), name, types);
-    if (!hit?.model || !hit.file_path || !isCustomModel(hit.model)) return null;
-    const file = await fullPathOf(hit.file_path, hit.model, context);
-    if (!file || !fileChangedSinceIndexed(context.symbolIndex, file, hit.model)) return null;
+    if (!hit?.model || !isAotSourcePath(hit.file_path) || !isCustomModel(hit.model)) return null;
+    // A full build stores the files of custom models relative to the packages folder.
+    const file = resolveIndexedFilePath(hit.file_path);
+    if (!fileChangedSinceIndexed(context.symbolIndex, file, hit.model)) return null;
     const result = await indexOneFile(file, context);
     if (result.isError) return null;
     resetMetadataMtimeCache();
