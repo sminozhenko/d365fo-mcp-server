@@ -351,6 +351,15 @@ function symbolTypes(deps: ResolverDeps, name: string): string[] {
   }
 }
 
+/** Whether the name is taken; true when the index cannot be read, so that nothing is exempted. */
+function isIndexedObject(deps: ResolverDeps, name: string): boolean {
+  try {
+    return canonicalSymbolName(deps.db, name) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 function menuItemExists(deps: ResolverDeps, name: string): boolean {
   try {
     const row = deps.db
@@ -530,6 +539,12 @@ function prefixVariantOf(wanted: string, candidates: readonly string[]): string 
   });
 }
 
+/** Why the index cannot tell, and where to look instead when it is not the table or its table extensions. */
+interface FieldListGap {
+  reason: string;
+  lookIn?: string;
+}
+
 /** What the index can say about `table.field`. */
 type FieldVerdict =
   | { found: true }
@@ -540,7 +555,7 @@ type FieldVerdict =
      * index, not about the code. Reporting that as an error blocks a write over a gap in our
      * own data.
      */
-    gap?: string;
+    gap?: FieldListGap;
     suggestion?: string;
     /** The parent tables whose fields were checked too. */
     parents: string[];
@@ -579,12 +594,15 @@ function hasExtensionWithUnknownFields(deps: ResolverDeps, table: string): boole
 }
 
 /** Why the index cannot tell whether `table` has a field that is not among `names`; undefined when it can. */
-function fieldListGap(deps: ResolverDeps, table: string, names: string[], notIndexedParent?: string): string | undefined {
-  if (names.length === 0) return `the index holds no column list for ${table} at all (0 fields, 0 field-adding extensions)`;
-  if (notIndexedParent) return `the index does not hold ${notIndexedParent}, a table it extends`;
+function fieldListGap(deps: ResolverDeps, table: string, names: string[], notIndexedParent?: string): FieldListGap | undefined {
+  if (names.length === 0) return { reason: `the index holds no column list for ${table} at all (0 fields, 0 field-adding extensions)` };
+  if (notIndexedParent) return { reason: `the index does not hold ${notIndexedParent}, a table it extends` };
   if (hasExtensionWithUnknownFields(deps, table)) {
-    return 'the index does not hold the fields that its data entity extensions add ' +
-      `(find them with \`search(query="${table}", type="data-entity-extension")\`)`;
+    return {
+      reason: 'the index does not hold the fields that its data entity extensions add',
+      lookIn: `\`search(query="${table}", type="data-entity-extension")\` finds the extensions; ` +
+        '`get_object_info(objectType="data-entity-extension")` shows one.',
+    };
   }
   return undefined;
 }
@@ -609,7 +627,7 @@ function fieldVerdict(deps: ResolverDeps, tableName: string, fieldName: string):
     return { found: false, gap, suggestion: prefixVariantOf(fieldName, names), parents };
   } catch {
     // DB error — say we could not look, rather than that the field is missing.
-    return { found: false, gap: 'the index could not be read', parents: [] };
+    return { found: false, gap: { reason: 'the index could not be read' }, parents: [] };
   }
 }
 
@@ -651,8 +669,8 @@ function unknownFieldViolation(
       line,
       identifier: `${tableName}.${fieldName}`,
       detail:
-        `Could not verify "${fieldName}" on ${tableName}: ${verdict.gap}, so this is a gap in the ` +
-        `index, not evidence the field is missing.${didYouMean} ${where}`,
+        `Could not verify "${fieldName}" on ${tableName}: ${verdict.gap.reason}, so this is a gap in the ` +
+        `index, not evidence the field is missing.${didYouMean} ${verdict.gap.lookIn ?? where}`,
     };
   }
 
@@ -857,7 +875,7 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     [...cleaned.matchAll(/\b(?:class|interface)\s+([A-Za-z_]\w*)/g)].map(d => d[1].toLowerCase()),
   );
   // Not when the name is taken: a form may be named after its table, and the table can be checked.
-  if (deps.beingCreated && canonicalSymbolName(deps.db, deps.beingCreated) === undefined) {
+  if (deps.beingCreated && !isIndexedObject(deps, deps.beingCreated)) {
     selfDeclared.add(deps.beingCreated.toLowerCase());
   }
   // Obsolete code may call obsolete code: the compiler stays silent (see obsoleteCallViolation).

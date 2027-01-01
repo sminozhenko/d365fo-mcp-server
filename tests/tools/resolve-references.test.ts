@@ -383,6 +383,8 @@ describe('resolveXppReferences — data entities and views', () => {
     const [finding] = findings('fieldNum(ContosoRentEntity, CalendarId)');
     expect(finding).toMatchObject({ kind: 'unknown-field', severity: 'warning' });
     expect(finding.detail).toContain('the fields that its data entity extensions add');
+    expect(finding.detail).toContain('type="data-entity-extension"');
+    expect(finding.detail).not.toContain('"table-extension"');
   });
 
   it('accepts an object that the write is creating', () => {
