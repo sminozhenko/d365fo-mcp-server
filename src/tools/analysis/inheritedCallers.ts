@@ -11,9 +11,9 @@ import { recordBridgeFailure } from '../../bridge/bridgeFailure.js';
 import { XREF_ROW_CAP } from '../../bridge/bridgeAdapter.js';
 import { declaresMember, findDeclaringAncestor } from '../../utils/inheritanceChain.js';
 import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
+import { inheritanceParent } from '../../utils/parentTables.js';
 import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import type { XrefSource } from '../../xref/xrefSource.js';
-import { inheritanceParent } from '../sdlc/udeProjectSync.js';
 
 /** Index type of the owner per container of the xref database; a data entity is a 'view'. */
 const OWNER_TYPES: Record<string, string> = {

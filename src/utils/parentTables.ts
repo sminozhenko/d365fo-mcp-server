@@ -1,6 +1,6 @@
 /**
- * The tables a table extends (table inheritance: `AgreementLineQuantityCommitment` extends
- * `AgreementLine`), nearest first. X++ reads their fields through the child.
+ * Table inheritance: the tables a table extends (`AgreementLineQuantityCommitment` extends
+ * `AgreementLine`). X++ reads their fields and calls their methods through the child.
  *
  * The symbol row of a table holds no parent, so `inheritanceAncestors` finds none for a
  * table. The XML copy that the index keeps (object_source) has it.
@@ -9,25 +9,40 @@
 import { readStoredObjectXml } from './indexedXmlLookup.js';
 import { lookupSymbolNocase, type DbLike } from './symbolLookup.js';
 
-export interface ParentTables {
-  tables: string[];
-  /** A parent the XML names and the index does not hold: what it declares is unknown. */
-  notIndexed?: string;
+/** The table a table extends, when it supports inheritance; undefined otherwise. */
+export function inheritanceParent(tableXml: string): string | undefined {
+  // Table-level properties come before the field list; a field never has <Extends>.
+  const head = tableXml.split(/<Fields[\s>]/i)[0];
+  if (!/<SupportInheritance>\s*Yes\s*<\/SupportInheritance>/i.test(head)) return undefined;
+  return /<Extends>\s*(\w+)\s*<\/Extends>/i.exec(head)?.[1];
 }
 
-/** No parents when the table extends none, and when the index keeps no copy of its XML. */
+export interface ParentTables {
+  /** Nearest first, in the casing of the index; the table itself is not one of them. */
+  tables: string[];
+  /**
+   * Set when the chain could not be followed to its end, so `tables` may not be all of them:
+   * the table it stopped at, which the index does not hold or has no copy of the XML of.
+   */
+  stoppedAt?: { table: string; reason: 'not-indexed' | 'no-stored-xml' };
+}
+
+/** No parents for a name that is not a table in the index, such as a view or a map. */
 export function parentTablesOf(db: DbLike, tableName: string): ParentTables {
   const tables: string[] = [];
   const seen = new Set<string>();
-  let table = lookupSymbolNocase(db, tableName, ['table']);
-  while (table && !seen.has(table.name)) {
+  let name = tableName;
+  for (;;) {
+    const table = lookupSymbolNocase(db, name, ['table']);
+    if (!table) return seen.size === 0 ? { tables } : { tables, stoppedAt: { table: name, reason: 'not-indexed' } };
+    if (seen.has(table.name)) return { tables }; // a chain that runs in a circle
+    if (seen.size > 0) tables.push(table.name);
     seen.add(table.name);
-    const xml = readStoredObjectXml(db, 'table', table.name, table.model ?? '')?.xml ?? '';
-    const parentName = /<Extends>\s*(\w+)\s*<\/Extends>/.exec(xml)?.[1];
-    if (!parentName) break;
-    table = lookupSymbolNocase(db, parentName, ['table']);
-    if (!table) return { tables, notIndexed: parentName };
-    if (!seen.has(table.name)) tables.push(table.name);
+
+    const xml = readStoredObjectXml(db, 'table', table.name, table.model ?? '')?.xml;
+    if (!xml) return { tables, stoppedAt: { table: table.name, reason: 'no-stored-xml' } };
+    const parent = inheritanceParent(xml);
+    if (!parent) return { tables };
+    name = parent;
   }
-  return { tables };
 }

@@ -616,14 +616,16 @@ function fieldVerdict(deps: ResolverDeps, tableName: string, fieldName: string):
     const table = lookupSymbolNocase(deps.db, tableName)?.name ?? tableName;
     if (hasIndexedField(deps, table, fieldName)) return { found: true };
 
-    const { tables: parents, notIndexed } = parentTablesOf(deps.db, table);
+    const { tables: parents, stoppedAt } = parentTablesOf(deps.db, table);
     if (parents.some(parent => hasIndexedField(deps, parent, fieldName))) return { found: true };
 
     // Missed. Only now is it worth paying for the full column list — to decide
     // whether the index is even in a position to judge, and to name the field
     // the caller most likely meant.
     const names = [table, ...parents].flatMap(t => indexedFieldNames(deps, t));
-    const gap = fieldListGap(deps, table, names, notIndexed);
+    // 'no-stored-xml' is no gap here: an index built without the copies would otherwise give
+    // no error for any table.
+    const gap = fieldListGap(deps, table, names, stoppedAt?.reason === 'not-indexed' ? stoppedAt.table : undefined);
     return { found: false, gap, suggestion: prefixVariantOf(fieldName, names), parents };
   } catch {
     // DB error — say we could not look, rather than that the field is missing.

@@ -289,7 +289,7 @@ describe('resolveXppReferences — table inheritance', () => {
       tables.addSymbol({ name, type, parentName, filePath: '/x.xml', model: 'Test' } as any);
     const store = (name: string, parent: string) => (tablesDb as any)
       .prepare("INSERT INTO object_source (object_type, name, model, xml_gz, indexed_at) VALUES ('table', ?, 'Test', ?, '')")
-      .run(name, gzipSync(`<AxTable><Name>${name}</Name><Extends>${parent}</Extends></AxTable>`));
+      .run(name, gzipSync(`<AxTable><Name>${name}</Name><Extends>${parent}</Extends><SupportInheritance>Yes</SupportInheritance></AxTable>`));
     for (const [table, field] of [
       ['ContosoAsset', 'AssetId'], ['ContosoVehicle', 'Plate'], ['ContosoTruck', 'Axles'],
       ['ContosoLoopA', 'A'], ['ContosoLoopB', 'B'], ['ContosoOrphan', 'Own'],
