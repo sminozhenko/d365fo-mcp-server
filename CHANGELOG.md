@@ -58,6 +58,12 @@ those are called out explicitly below.
   search the writable folder, `additionalMetadataPaths`, `packagePath`, Microsoft's folder and
   the detected ones, in this order; the first copy wins. Readers that took `packagePath` before
   the writable folder can now return the writable copy. No re-index is needed. (#1617)
+- **A file that cannot be found is no longer reported as deleted by the form generator, and one
+  rule decides it for all tools.** A file missing from a packages folder on this machine was
+  deleted, and a copy in another folder does not replace it: after moving a model to another
+  folder, re-index it. `REINDEX_ON_READ` now also works for models outside `AosService`. With an
+  index of another application version, `labels` marks a standard label that the local file does
+  not have, and no longer advises to create it in Microsoft's model. (#1617)
 
 ## [1.29.1] — 2026-12-31
 

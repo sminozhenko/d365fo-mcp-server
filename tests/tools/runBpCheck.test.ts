@@ -56,8 +56,9 @@ vi.mock('../../src/utils/operationLocks.js', () => ({
 }));
 // The drive scan reads the real filesystem, which the fs/promises mock above
 // does not serve — feed it the roots each test wants found instead.
-vi.mock('../../src/utils/packagesRoot.js', () => {
+vi.mock('../../src/utils/packagesRoot.js', async importOriginal => {
   return {
+    ...(await importOriginal<typeof import('../../src/utils/packagesRoot.js')>()),
     packagesRoots: () => [...detectedRoots],
     findPackagesRoot: () => detectedRoots[0] ?? null,
     defaultPackagesRoot: () => detectedRoots[0] ?? 'C:\\AosService\\PackagesLocalDirectory',

@@ -39,10 +39,10 @@ export interface IndexedObjectRef {
   indexedModel: string;
   /** Path recorded in the symbol index — may point at a build agent. */
   indexedPath: string | null;
-  /** Readable path on this machine (indexed or remapped), null when unreachable. */
+  /** Readable path on this machine (see findIndexedFile), null when unreachable. */
   localPath: string | null;
   /**
-   * The indexed file is gone from BOTH the recorded location and the local remap,
+   * The indexed file is neither at its recorded location nor in a packages folder here,
    * and this machine can tell that means deleted — see isStaleIndexedPath. A
    * foreign build-agent path that simply is not here is unreachable, not deleted,
    * and must not be reported as stale.
@@ -122,7 +122,7 @@ function objectFolderPresent(slashedPath: string): boolean {
  * readers, the raw-path ones, search row marking and the bridge-less table reader,
  * so none of them can answer differently about one row.
  *
- * Called only once no file was found at the recorded path or its local remap.
+ * Called only once no file was found at the recorded path or in the packages folders.
  * Whether that absence means "deleted" depends on where the index was built:
  *
  * - BUILT HERE — the recorded path's metadata root (the folder holding the package
@@ -133,7 +133,7 @@ function objectFolderPresent(slashedPath: string): boolean {
  * - BUILT ELSEWHERE — a CI agent (`/home/vsts/...`, `C:\home\vsts\...`) or an old
  *   UDE version folder. The shipped index records those for every standard object,
  *   so absence proves nothing by itself; only the object's own (Ax<Type>) or model
- *   folder being present at the recorded path or the local remap does. A missing
+ *   folder being present at the recorded path or in a packages folder does. A missing
  *   package there is "not installed" as often as "deleted", and calling every such
  *   row a ghost made the bridge-less reader answer "not found" for CustTable.
  * - Package-relative rows (`Pkg/Model/AxTable/X.xml`) name no root; they get the
@@ -314,7 +314,7 @@ export function indexedSourceNote(source: string, ref?: IndexedObjectRef | null)
  * a ghost, and only then started the real work.
  *
  * The bridge disagreeing with the cache is the tell, and it is available right here:
- * bridge silent + no file at either the recorded or the remapped location + a
+ * bridge silent + no file at the recorded path or in the packages folders + a
  * place where its absence is observable (see isStaleIndexedPath) means the row
  * outlived the object.
  */
@@ -357,7 +357,7 @@ export function indexedPathIsMissingSync(
  */
 export function renderStaleSearchRowsNote(count: number): string {
   return `\n⚠️ ${count} result${count === 1 ? '' : 's'} marked STALE: the symbol index records a ` +
-    `path with no file there or at its local remap, so ${count === 1 ? 'it is' : 'they are'} ` +
+    `path with no file there or in the packages folders here, so ${count === 1 ? 'it is' : 'they are'} ` +
     `an index row without an object on this machine — either deleted without the index being rebuilt ` +
     `(a workspace reset, a rolled-back run), or belonging to a package this machine does not have ` +
     `installed. ${count === 1 ? 'It is' : 'They are'} listed last and ${count === 1 ? 'is' : 'are'} NOT ` +
@@ -371,8 +371,8 @@ export const STALE_ROW_MARKER = '⚠️ STALE index row — no file on this mach
 /** The warning text both stale-row paths render. */
 export function renderStaleIndexNote(name: string, indexedPath: string): string {
   return `⚠️ STALE INDEX ENTRY — everything above is a cache read, not a live object. ` +
-    `The symbol index records \`${indexedPath}\`, and there is no file there or at ` +
-    `the local remap of that path. The object was almost certainly deleted (a workspace ` +
+    `The symbol index records \`${indexedPath}\`, and there is no file there or in ` +
+    `the packages folders of this machine. The object was almost certainly deleted (a workspace ` +
     `reset, a rolled-back run) without the index being rebuilt.\n` +
     `➡️  Treat \`${name}\` as NOT EXISTING and create it. Do not spend calls proving ` +
     `this — the file has already been checked on disk. Run \`update_symbol_index\` to ` +

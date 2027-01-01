@@ -17,6 +17,7 @@
  */
 
 import * as fs from 'fs/promises';
+import { isStandardModel } from './modelClassifier.js';
 
 /** Above this, don't pay the read: shipped Microsoft label files are the only ones near it. */
 const MAX_LABEL_FILE_BYTES = 16 * 1024 * 1024;
@@ -127,4 +128,15 @@ export async function labelMissingOnDisk(
   filePaths: string[],
 ): Promise<boolean | null> {
   return (await labelsMissingOnDisk([labelId], filePaths)).get(labelId) ?? null;
+}
+
+/** What to do about a label that is in the index but not in its file. */
+export function missingLabelAdvice(label: { labelId: string; labelFileId: string; model: string }): string {
+  // Nobody can add a label to Microsoft's file: the index is of another application version.
+  if (isStandardModel(label.model)) {
+    return `Model "${label.model}" is a standard model, so the index can be of another application version. ` +
+      `Use another label, or create one in your own model with labels(action="create").`;
+  }
+  return `Create it: labels(action="create", createIfMissing=true, labelFileId="${label.labelFileId}", ` +
+    `model="${label.model}", labelId="${label.labelId}", translations=[{language:"en-US", text:"…"}])`;
 }

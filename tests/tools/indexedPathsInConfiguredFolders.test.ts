@@ -22,6 +22,8 @@ import { searchLabelsTool, STALE_MARKER } from '../../src/tools/analysis/searchL
 import { getMethodSourceTool } from '../../src/tools/readers/getMethodSource';
 import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
 import { modifyD365FileTool } from '../../src/tools/write/modifyD365File';
+import { reindexIfChangedOnRead } from '../../src/tools/sdlc/reindexOnRead';
+import { registerCustomModel } from '../../src/utils/modelClassifier';
 import { findBaseObjectXml } from '../../src/utils/baseObjectXml';
 import { getConfigManager } from '../../src/utils/configManager';
 import { findTableXmlPath, getFieldControlMap, resetTableXmlIndexCache } from '../../src/utils/fieldControlTypes';
@@ -49,6 +51,15 @@ const request = (name: string, args: Record<string, unknown>) =>
   ({ method: 'tools/call', params: { name, arguments: args } }) as any;
 const textOf = (result: any): string => result.content[0].text;
 const context = () => ({ symbolIndex: index, parser: new XppMetadataParser() }) as any;
+
+const helperXml = (methods: string[]) =>
+  '<AxClass><Name>ContosoRentHelper</Name><SourceCode><Declaration><![CDATA[public class ContosoRentHelper\n{\n}]]></Declaration><Methods>' +
+  methods
+    .map(
+      m => `<Method><Name>${m}</Name><Source><![CDATA[public void ${m}()\n{\n    info("${m}");\n}]]></Source></Method>`,
+    )
+    .join('') +
+  '</Methods></SourceCode></AxClass>';
 
 beforeEach(() => {
   top = fs.mkdtempSync(path.join(os.tmpdir(), 'configured-folders-'));
@@ -176,6 +187,52 @@ describe.each([
     expect((reply as any).isError).toBe(true);
     expect(textOf(reply)).toContain('Refusing to modify "ContosoCoreHelper"');
     expect(fs.readFileSync(file, 'utf8')).toBe(xml);
+  });
+
+  it('is the file a write changes', async () => {
+    vi.stubEnv('D365FO_MODEL_NAME', MODEL);
+    const stored = write(writable, 'AxClass/ContosoRentHelper.xml', helperXml(['run']));
+    const file = path.join(writable, stored);
+    add({ name: 'ContosoRentHelper', type: 'class', filePath: prefix + stored });
+    // The bridge saves by object name; the tool reads the result back from the file it found.
+    const replaceCode = vi.fn(async () => {
+      fs.writeFileSync(file, helperXml(['done']));
+      return { success: true, operation: 'replace-code', objectName: 'ContosoRentHelper', api: 'stub' };
+    });
+
+    const reply = await modifyD365FileTool(
+      request('modify_d365fo_file', {
+        objectType: 'class',
+        objectName: 'ContosoRentHelper',
+        operation: 'replace-code',
+        oldCode: 'info("run");',
+        newCode: 'info("done");',
+      }),
+      { ...context(), bridge: { isReady: true, metadataAvailable: true, replaceCode, refreshProvider: vi.fn() } },
+    );
+    expect(textOf(reply)).toContain(`**File:** ${file}`);
+    expect(textOf(reply)).toContain('info("done");');
+  });
+
+  it('leaves no old rows when the file is re-indexed before a read', async () => {
+    // Not named PackagesLocalDirectory: removal by the new path alone misses the old rows.
+    const metadata = path.join(top, 'Metadata');
+    vi.stubEnv('D365FO_CUSTOM_PACKAGES_PATH', metadata);
+    vi.stubEnv('REINDEX_ON_READ', 'true');
+    registerCustomModel(MODEL);
+    const stored = prefix + write(metadata, 'AxClass/ContosoRentHelper.xml', helperXml(['run']));
+    add({ name: 'ContosoRentHelper', type: 'class', filePath: stored });
+    for (const name of ['run', 'gone'])
+      add({ name, type: 'method', parentName: 'ContosoRentHelper', filePath: stored });
+    index.touchLastIndexed();
+    const later = new Date(Date.now() + 3_600_000);
+    fs.utimesSync(path.join(metadata, MODEL, MODEL, 'AxClass', 'ContosoRentHelper.xml'), later, later);
+
+    expect(await reindexIfChangedOnRead('class', 'ContosoRentHelper', context())).toContain('re-indexed');
+    expect(index.db.prepare(`SELECT name FROM symbols WHERE parent_name = 'ContosoRentHelper'`).all()).toEqual([
+      { name: 'run' },
+    ]);
+    expect(index.db.prepare('SELECT 1 FROM symbols WHERE file_path = ?').all(stored)).toEqual([]);
   });
 
   it('leads to the label file', async () => {

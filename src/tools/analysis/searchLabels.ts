@@ -24,7 +24,7 @@ import {
 import { isWorkspaceModel } from '../../workspace/workspaceModels.js';
 import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import { normalizeLabelText } from '../../utils/labelText.js';
-import { labelsMissingOnDisk } from '../../utils/labelDiskCheck.js';
+import { labelsMissingOnDisk, missingLabelAdvice } from '../../utils/labelDiskCheck.js';
 import { loadIndexedFileRoots, resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { recordLabelSearch, repeatSearchNotice, searchBudgetNotice } from '../../utils/labelSearchHistory.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
@@ -152,14 +152,11 @@ async function findStaleRows(
 function staleRowsWarning(
   rows: Array<{ labelId: string; labelFileId: string; model: string }>,
 ): string {
-  const first = rows[0];
   return `${STALE_MARKER} ${rows.length} result(s) marked ${STALE_MARKER} are in the symbol index but NOT in ` +
     `their label file on disk — treat them as NOT existing. The index is ahead of the file system ` +
-    `(a rolled-back run, a rebuild outside this server, a checkout). Referencing one compiles clean ` +
-    `and then fails the best-practice check with "Unknown label". Create it for real first:
-` +
-    `      labels(action="create", createIfMissing=true, labelFileId="${first.labelFileId}", ` +
-    `model="${first.model}", labelId="${first.labelId}", translations=[{language:"en-US", text:"…"}])`;
+    `(a rolled-back run, a rebuild outside this server, a checkout, an index of another version). Referencing one compiles clean ` +
+    `and then fails the best-practice check with "Unknown label". For the first one:
+      ${missingLabelAdvice(rows[0])}`;
 }
 
 const SearchLabelsArgsSchema = z.object({
