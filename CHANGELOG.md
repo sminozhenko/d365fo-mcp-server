@@ -83,6 +83,12 @@ those are called out explicitly below.
   names the object itself**, for example `tableNum(ContosoRentTable)` in the `find` method of the
   new table `ContosoRentTable`. Pass the full object name: when the tool adds the model prefix,
   the code is still refused.
+- **`get_object_info` for a data entity shows the names of its data sources.** The list had
+  only their tables, so a table that is joined twice appeared twice under the same name
+  (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were
+  not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity)`, with the table
+  in brackets when it differs from the name. The reply without the C# bridge already had
+  both.
 
 ## [1.29.1] — 2026-12-31
 
