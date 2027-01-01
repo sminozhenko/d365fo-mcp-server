@@ -59,14 +59,26 @@ export function inheritanceAncestors(db: DbLike, name: string, maxDepth = MAX_DE
 }
 
 /**
+ * Does the index have a member of this name directly on `owner`? `owner` must be in its
+ * indexed casing: `parent_name = ?` stays BINARY on idx_parent_type_name, so `COLLATE NOCASE`
+ * applies only inside one object's already-narrow member range.
+ */
+export function declaresMember(db: DbLike, owner: string, type: 'method' | 'field', member: string): boolean {
+  return db.prepare(
+    `SELECT 1 AS x FROM symbols
+     WHERE type = ? AND parent_name = ? AND name = ? COLLATE NOCASE
+     LIMIT 1`,
+  ).get(type, owner, member) !== undefined;
+}
+
+/**
  * Nearest ancestor of `className` that declares `methodName` according to the
  * symbol index, or undefined when no ancestor does (or the index doesn't know).
  *
  * `className` itself is not probed — callers have already tried it directly.
  *
- * Index-safe: `parent_name = ?` stays BINARY on idx_parent_type_name (the
- * ancestor names come back canonically cased from `inheritanceAncestors`), so
- * `COLLATE NOCASE` applies only inside one object's already-narrow member range.
+ * Index-safe: the ancestor names come back canonically cased from
+ * `inheritanceAncestors`, as `declaresMember` needs them.
  */
 export function findDeclaringAncestor(
   db: DbLike,
@@ -75,13 +87,8 @@ export function findDeclaringAncestor(
 ): string | undefined {
   if (!className || !methodName) return undefined;
   try {
-    const stmt = db.prepare(
-      `SELECT 1 AS x FROM symbols
-       WHERE type = 'method' AND parent_name = ? AND name = ? COLLATE NOCASE
-       LIMIT 1`,
-    );
     for (const ancestor of inheritanceAncestors(db, className)) {
-      if (stmt.get(ancestor, methodName) !== undefined) return ancestor;
+      if (declaresMember(db, ancestor, 'method', methodName)) return ancestor;
     }
   } catch { /* DB error — fall through to "unknown" */ }
   return undefined;

@@ -937,7 +937,7 @@ export async function tryBridgeReferences(
 export type ReferencedFrom = 'all' | 'code' | 'metadata';
 
 /** Rows the C# bridge returns per candidate path at most (its SELECT TOP 500). */
-const XREF_ROW_CAP = 500;
+export const XREF_ROW_CAP = 500;
 
 /**
  * Declarative metadata references are stored with a singular, slash-free source

@@ -30,6 +30,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` no longer answers 0 for a method that a table or class inherits from its
+  parent or from `Common`.** The cross-reference database records a call of
+  `InventTransOrigin.insert` under `Common`, one of `DirPerson.insert` under its parent table. The
+  reply now says that the callers are not known, where the references are and how many
+  (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
+  maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
+  the reply for one that an extension class adds or wraps, or only a kernel class declares.
 - **`d365fo_file` no longer says that correct X++ "will fail the build"** after a
   `replace-code` of part of a method, or a new interface method with a return type (#1617).
   Since 1.29.1 the part was checked as if it were complete code: a statement in a table
