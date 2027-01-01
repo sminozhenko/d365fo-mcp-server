@@ -34,7 +34,8 @@ those are called out explicitly below.
   only their tables, so a table that is joined twice appeared twice under the same name
   (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were
   not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity)`, with the table
-  in brackets when it differs from the name. Needs the C# bridge, as before.
+  in brackets when it differs from the name. The reply without the C# bridge already had
+  both.
 
 ## [1.29.1] — 2026-12-31
 
