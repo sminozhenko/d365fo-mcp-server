@@ -31,7 +31,9 @@ import {
   lookupSymbolsNocase,
   type SymbolHit,
 } from '../../utils/symbolLookup.js';
-import { formatLabelReference } from '../../utils/labelReference.js';
+import { formatLabelReference, isLabelLikelyResolvable, labelFilePackage } from '../../utils/labelReference.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
+import { OBJECT_INFO_TYPES } from '../readers/objectInfoTypes.js';
 import { RESERVED_SYSTEM_FIELD_NAMES } from '../smart/generateSmartTable.js';
 
 export const prepareCreateArgsSchema = z.object({
@@ -236,6 +238,8 @@ async function validateNaming(
    * indexed" and no amount of re-indexing will change that.
    */
   baseObjectExists?: boolean,
+  /** The base when the caller passed only its name; the rules then judge the composed name. */
+  bareBase?: string,
 ): Promise<string> {
   const issues: string[] = [];
   if (finalName.length > 81) {
@@ -285,7 +289,8 @@ async function validateNaming(
   let shared: Awaited<ReturnType<typeof checkObjectNaming>> | undefined;
   try {
     shared = await checkObjectNaming(context.symbolIndex.getReadDb(), {
-      proposedName: baseName,
+      proposedName: bareBase ? finalName : baseName,
+      ...(bareBase ? { baseObjectName: bareBase } : {}),
       objectType,
       modelName,
       baseObjectExists,
@@ -360,28 +365,42 @@ function findSimilarObjects(
 
     // Split CamelCase into tokens and search for the most specific ones
     const tokens = baseName.split(/(?=[A-Z])/).filter(t => t.length >= 4);
-    const needle = tokens.length > 0 ? tokens[tokens.length - 1] : baseName;
+    const isEvent = objectType === 'business-event';
+    const needle = isEvent ? 'BusinessEvent' : tokens.length > 0 ? tokens[tokens.length - 1] : baseName;
     // INDEXED BY: this used to be load-bearing. Without it the planner picked
     // idx_symbols_parent_name for `parent_name IS NULL` and fetched every
     // top-level row — 4.6 min cold on a production DB, blocking the event loop
     // until the MCP client killed the server. That index no longer exists (see
     // the DROP in symbolIndex.ts), so the hazard it guarded against is gone; the
     // hint stays because it still states the intended plan outright, and
-    // idx_type_name evaluates the LIKE against the index so only name matches
+    // idx_type_name evaluates the pattern against the index so only name matches
     // ever touch the table (~10 ms).
+    // GLOB heeds case, so a word matches where a word starts: `Live` is not in `DeliveryTerms`.
+    const byWord = /^[A-Z]\w*$/.test(needle);
     const rows = db.prepare(
       `SELECT name, model FROM symbols INDEXED BY idx_type_name
-       WHERE type = ? AND name LIKE ? AND parent_name IS NULL
+       WHERE type = ? AND name ${byWord ? 'GLOB' : 'LIKE'} ? AND parent_name IS NULL
        ORDER BY LENGTH(name) LIMIT 5`,
-    ).all(objectType, `%${needle}%`) as Array<{ name: string; model: string }>;
+    ).all(isEvent ? 'class' : objectType === 'data-entity' ? 'view' : objectType, isEvent ? '*[a-z]BusinessEvent' : byWord ? `*${needle}*` : `%${needle}%`) as Array<{ name: string; model: string }>;
     if (rows.length > 0) {
       return rows.map(r => `  ${r.name} (${r.model})`).join('\n') +
-        `\n_Use get_object_info(objectType="${objectType}", name=…) or copyFrom in generate_object(mode="scaffold") to reuse their structure._`;
+        readAdvice(objectType);
     }
   } catch {
     // ignore
   }
-  return '(no similar objects found — greenfield)';
+  return '(no object with a similar name in the index)';
+}
+
+/** How to read a similar object, with the type names the two tools accept. */
+function readAdvice(objectType: string): string {
+  const reader = objectType === 'configuration-key' ? 'config-key'
+    : objectType.startsWith('menu-item-') ? 'menu-item' : objectType;
+  const ways = [
+    ...((OBJECT_INFO_TYPES as readonly string[]).includes(reader) ? [`get_object_info(objectType="${reader}", name=…)`] : []),
+    ...(['table', 'form', 'report'].includes(objectType) ? ['copyFrom in generate_object(mode="scaffold")'] : []),
+  ];
+  return ways.length > 0 ? `\n_Use ${ways.join(' or ')} to reuse their structure._` : '';
 }
 
 /** EDT suggestions for planned table fields. */
@@ -411,14 +430,28 @@ function suggestEdtsForFields(
       `SELECT name, signature FROM symbols INDEXED BY idx_type_name
        WHERE type = 'edt' AND name LIKE ? ORDER BY LENGTH(name) LIMIT 3`,
     );
+    // What fields of exactly this name use is the best answer. A sample: names like Name have
+    // thousands of rows, so an EDT with the name of the field goes first whatever the sample says.
+    const byField = db.prepare(
+      `SELECT f.signature AS name FROM
+         (SELECT signature FROM symbols INDEXED BY idx_type_name WHERE type = 'field' AND name = ? LIMIT 200) f
+       WHERE EXISTS (SELECT 1 FROM symbols INDEXED BY idx_type_name WHERE type = 'edt' AND name = f.signature)
+       GROUP BY f.signature ORDER BY f.signature = ? DESC, COUNT(*) DESC LIMIT 2`,
+    );
     for (const field of fieldsHint.slice(0, 10)) {
       if (RESERVED_SYSTEM_FIELD_NAMES.has(field.toLowerCase())) continue;
       const tokens = field.split(/(?=[A-Z])/).filter(t => t.length >= 3);
       const needle = tokens.length > 0 ? tokens[tokens.length - 1] : field;
       const rows = stmt.all(`%${needle}%`) as Array<{ name: string; signature: string | null }>;
+      const used = (byField.all(field, field) as Array<{ name: string }>).map(r => r.name);
+      const others = rows.filter(r => !used.includes(r.name));
+      const offered = [
+        ...used.map(name => `${name} (used by existing ${field} fields)`),
+        ...others.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')),
+      ];
       lines.push(
-        rows.length > 0
-          ? `  ${field} → ${rows.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')).join(', ')}`
+        offered.length > 0
+          ? `  ${field} → ${offered.join(', ')}`
           : `  ${field} → (no EDT match — search for one or base it on a primitive + label)`,
       );
     }
@@ -431,7 +464,7 @@ function suggestEdtsForFields(
 /** Words that say what to do, not what the object is about. */
 const NOT_A_SUBJECT = new Set((
   'the a an of for to and or with in on by from that this new create add build make table class form enum report query view map data ' +
-  'entity field fields object which is are be it its as at into master list page simple extension base').split(' '));
+  'entity field fields object which is are be it its as at into master list page simple extension base over under per all any each when where using use show get set').split(' '));
 
 /**
  * Existing labels that could be reused for the new object. A name is made up and starts with a
@@ -444,9 +477,15 @@ function findReusableLabels(baseName: string, goal: string, context: XppServerCo
   const queries = [words.join(' '), words.slice(1).join(' '), subject.slice(0, 2).join(' '), words.slice(-1).join(' '), ...subject.slice(0, 4)]
     .filter((q, i, all) => q.length > 2 && all.findIndex(o => o.toLowerCase() === q.toLowerCase()) === i);
   const found = new Map<string, string>();
+  const visibility = resolverModelVisibility();
+  const usable = (r: { labelFileId: string; model: string; filePath?: string }) =>
+    !visibility || isLabelLikelyResolvable(r.labelFileId, r.model, visibility.model,
+      visibility.visiblePackages.has((labelFilePackage(r.filePath) ?? '').toLowerCase()));
   try {
     for (const query of queries) {
-      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 3 })) {
+      // More than shown: a label of a package the model does not reference is an xppbp error, and
+      // a sentence that holds the word somewhere names something else.
+      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 12 }).filter(usable).filter(r => r.text.split(/\s+/).length <= query.split(' ').length + 3).slice(0, 3)) {
         // Not `@${labelFileId}:${labelId}` (#888): a legacy row's id already
         // carries its file id, so hand-building the reference re-created the
         // doubled `@GLS:@GLS4170035` that #33/#41 removed everywhere else —
@@ -461,7 +500,7 @@ function findReusableLabels(baseName: string, goal: string, context: XppServerCo
     if (found.size === 0) return '(the labels index could not be searched)';
   }
   return found.size > 0
-    ? [...found.values()].join('\n') + '\n_Reuse instead of creating duplicates (rule: labels before labels)._'
+    ? [...found.values()].join('\n') + '\n_Reuse instead of creating duplicates (search before you create a label)._'
     : `(no en-US label matches ${queries.map(q => `"${q}"`).join(', ') || 'the name'}; raw label text in the create is turned into a label)`;
 }
 
@@ -529,16 +568,20 @@ export async function prepareCreateTool(request: any, context: XppServerContext)
   // For an extension type, the BASE object decides whether the write can work at
   // all — so it is resolved FIRST and its verdict feeds the naming check, which
   // would otherwise answer from the symbol index alone (#983 follow-up).
-  const baseObjectName = objectName.includes('.') ? objectName.slice(0, objectName.indexOf('.')) : '';
+  // `Base` alone names the base too: create adds the suffix. A class name does not say where
+  // its base ends.
+  const bareBase = !objectName.includes('.') && objectType !== 'class-extension' && finalName.includes('.') &&
+    EXTENSION_BASE_TYPE[objectType] !== undefined;
+  const baseObjectName = bareBase ? objectName : objectName.includes('.') ? objectName.slice(0, objectName.indexOf('.')) : '';
   const base = await describeExtensionBase(baseObjectName, objectType, context);
 
   // Naming is the one asynchronous check (the shared rules await model detection),
   // so it is started first and collected below — the rest still run in one tick.
-  const namingPromise = validateNaming(objectName, finalName, objectType, modelName, context, base.exists);
+  const namingPromise = validateNaming(objectName, finalName, objectType, modelName, context, base.exists, bareBase ? baseObjectName : undefined);
 
   // All lookups are synchronous index queries — run them in one tick.
   const [collisions, naming, similar, edts, labels, propertyDefaults] = [
-    checkCollisions(finalName, objectName, context),
+    checkCollisions(finalName, bareBase ? finalName : objectName, context),
     await namingPromise,
     findSimilarObjects(objectName, objectType, context),
     fieldsHint && fieldsHint.length > 0 ? suggestEdtsForFields(fieldsHint, context) : '',
@@ -581,8 +624,10 @@ export async function prepareCreateTool(request: any, context: XppServerContext)
     `Next: call \`d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}", groundingToken=...)\` ` +
     (isAsGivenNamingMode()
       ? '— the name is written exactly as given (naming.prefixSource=as-given), so pass the full name your instruction file prescribes. '
-      : objectName.includes('.')
+      : objectName.includes('.') && finalName === objectName
       ? '— the name is written as given; only the suffix after the dot is yours to choose. '
+      : objectName.includes('.')
+      ? `— it is written as "${finalName}". `
       : '— pass the BASE name, the prefix is applied for you. ') +
     'Syntax/BP linting and (under GROUNDING_ENFORCE=true) ' +
     'reference resolution run INSIDE that call, so no separate validate_code round trip is needed; ' +

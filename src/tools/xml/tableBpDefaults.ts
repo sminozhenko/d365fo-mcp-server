@@ -487,8 +487,8 @@ function dropWriterDeleteActions(xml: string, u: string, notes: string[]): strin
     .filter(r => dropped.has((r.relatedTable ?? '').toLowerCase()))
     .map(r => `${r.name}=${child(r.block.text, u3, 'OnDelete') ?? 'None'}`);
   notes.push(
-    `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}): ` +
-    `they blocked deleting this table's own rows; the delete rule is carried by this table's relation OnDelete instead` +
+    `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}) ` +
+    `from the new table: they blocked deleting its own rows. The parent tables are unchanged; OnDelete of this table's relations decides` +
     (carried.length > 0 ? ` (${carried.join(', ')})` : ''),
   );
   return xml.slice(0, s.start) + text + xml.slice(s.end);
@@ -580,6 +580,29 @@ export function applyNewMemberDefaults(
 
   if (notes.length === 0) return unchanged;
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
+}
+
+/**
+ * Every property of a new table that the caller did not ask for, as `Name=value`. Read from the
+ * finished file, because several writers add defaults and none knows those of the others.
+ */
+export function unaskedTableProperties(xml: string, asked: Record<string, unknown> | undefined): string[] {
+  const known = new Set(['name', ...Object.keys(asked ?? {}).map(k => k.toLowerCase())]);
+  return xml.split(/\r?\n/)
+    .map(line => /^(?:\t| {2})<(\w+)>([^<]+)<\/(\w+)>$/.exec(line))
+    .filter(m => m !== null && m[1] === m[3] && !known.has(m[1].toLowerCase()))
+    .map(m => `${m![1]}=${m![2]}`);
+}
+
+/** `AutoReport: A, B` for each system field group that holds fields and was not asked for. */
+export function unaskedAutoGroups(xml: string, asked: Record<string, unknown> | undefined): string[] {
+  const groups = Array.isArray(asked?.fieldGroups) ? (asked.fieldGroups as Array<{ name?: unknown } | null>) : [];
+  const known = new Set(groups.map(g => String(g?.name ?? '').toLowerCase()));
+  return [...xml.matchAll(/<AxTableFieldGroup>\s*<Name>(Auto\w+)<\/Name>([\s\S]*?)<\/AxTableFieldGroup>/g)]
+    .filter(m => !known.has(m[1].toLowerCase()))
+    .map(m => ({ name: m[1], fields: [...m[2].matchAll(/<DataField>([^<]+)<\/DataField>/g)].map(f => f[1]) }))
+    .filter(g => g.fields.length > 0)
+    .map(g => `${g.name}: ${g.fields.join(', ')}`);
 }
 
 /** Caller-facing note for the create response, or '' when nothing changed. */

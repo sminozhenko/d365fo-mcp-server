@@ -1,7 +1,7 @@
 {
   "name": "d365fo-mcp",
   "mcpName": "io.github.dynamics365ninja/d365fo-mcp-server",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "description": "MCP Server for X++ Code Completion in D365 Finance & Operations",
   "type": "module",
   "main": "dist/index.js",
@@ -64,6 +64,7 @@
     "eval": "tsx src/eval/cli.ts",
     "eval:knowledge-audit": "tsx src/eval/audit/knowledgeAuditCli.ts",
     "oracle:sweep": "tsx scripts/oracles/validatorSweep.ts",
+    "oracle:recall": "tsx scripts/oracles/validatorRecall.ts",
     "oracle:form-sweep": "tsx scripts/oracles/formPatternSweep.ts",
     "oracle:form-expansions": "tsx scripts/oracles/formExpansionSweep.ts",
     "oracle:form-patterns": "tsx scripts/oracles/patternAnalyzer.ts",

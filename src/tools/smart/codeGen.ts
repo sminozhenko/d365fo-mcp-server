@@ -646,6 +646,23 @@ function sysTestTemplate(targetClass: string, methods: string[], staticMethods: 
   };
 
   const bodies = (methods.length > 0 ? methods : ['behaviour']).map(testFor).join('');
+  // Only without a list of methods: with one, the caller said which tests are wanted.
+  const rejects = methods.length > 0 ? '' : `
+    /// <summary>
+    /// Expected exceptions are DECLARED, not asserted: there is no
+    /// assertExpectedException in X++.
+    /// </summary>
+    [SysTestMethod]
+    public void testRejectsInvalidInput()
+    {
+        ${targetClass} instance = new ${targetClass}();
+
+        this.parmExceptionExpected(true);
+
+        // TODO: call the method with input that must be rejected.
+        this.fail('testRejectsInvalidInput is not implemented yet.');
+    }
+`;
 
   return `
 /// <summary>
@@ -667,22 +684,7 @@ class ${targetClass}Test extends SysTestCase
 
         // TODO: arrange shared fixtures here, or delete this method.
     }
-${bodies}
-    /// <summary>
-    /// Expected exceptions are DECLARED, not asserted: there is no
-    /// assertExpectedException in X++.
-    /// </summary>
-    [SysTestMethod]
-    public void testRejectsInvalidInput()
-    {
-${methods.length > 0 && methods.every(isStatic) ? '' : `        ${targetClass} instance = new ${targetClass}();
-
-`}        this.parmExceptionExpected(true);
-
-        // TODO: call the method with input that must be rejected.
-        this.fail('testRejectsInvalidInput is not implemented yet.');
-    }
-}`;
+${bodies}${rejects}}`;
 }
 
 /**
@@ -3029,7 +3031,8 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
         if (args.pattern === 'event-handler') {
           namingNote = `📌 **Generated class:** \`${baseName}EventHandler\`\n` +
             `  Handles onInserted and onValidatedWrite events of \`${baseName}\`\n` +
-            `  Add more handlers by repeating the [SubscribesTo] pattern.`;
+            `  Add more handlers by repeating the [DataEventHandler] method with another DataEventType. ` +
+            `[SubscribesTo] is for delegates.`;
         } else if (args.pattern === 'class-extension') {
           const namingLine = named
             ? `📌 **Naming:** Generated class: \`${className}\`\n  Base class: \`${baseName}\`\n${styleLine}`
@@ -3098,13 +3101,13 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
       // wrong is expensive: a CoC test that names the wrapper class tests the
       // wrapper in isolation and passes with `next` never reached.
       const kindNote = {
-        class: 'constructing the class and asserting the returned value, plus the expected-exception shape.',
+        class: 'calling the method and asserting the returned value. For input that must be rejected, call `this.parmExceptionExpected(true)` before the method.',
         table: 'against a **table buffer**: `initValue()`, the boolean verdict, and the infolog line the rule writes. A validation test gets a rejecting AND an accepting case — a rule that refuses everything passes the rejecting one.',
         coc: 'against the **base class**, never the wrapper: CoC is transparent at the call site, so a test that names the `_Extension` class proves nothing about `next`. Remove the wrapper and these tests must fail — that is what makes them a test OF the wrapper.',
         'event-handler': 'by performing the **write** and reading back what the handler changed. A handler fires out of band and cannot return a value, so there is nothing else to observe. Both halves are generated: it must fire when it should, AND leave an explicit value alone.',
         service: 'calling the service **directly** with a hand-built contract — no controller, no dialog, no batch queue. That is what keeps it fast and deterministic.',
         'report-dp': 'driving the data provider **directly**: a hand-built contract, processReport(), and the staged rows read back through the dataset getter. No controller and no render request — the X++ half of a report ends where the RDL begins, and whether the design binds a field is a Report Designer question, not a SysTest one.',
-      }[kind] ?? 'constructing the class and asserting the returned value.';
+      }[kind] ?? 'calling the method and asserting the returned value.';
       namingNote =
         `📌 **Generated:** \`${testClassName} extends SysTestCase\` — one [SysTestMethod] per ` +
         `target method${methods.length ? ` (${methods.join(', ')})` : ''}, ` + kindNote + '\n\n' +
@@ -3127,9 +3130,9 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
         `the runner reports "Red phase confirmed" while the scaffold's \`this.fail(...)\` lines are still ` +
         `there, and warns you if everything passes on a class created this session. → implement → build → ` +
         `run again (expect green) → \`run_bp_check\`.\n\n` +
-        `⚠️ The test model must reference **TestEssentials**; [SysTestCategory], [SysTestOwner] and ` +
-        `[SysTestPriority] live there, while [SysTestMethod] and [SysTestCheckInTest] are in ` +
-        `ApplicationFoundation. Details: \`get_knowledge(topic="unit-testing")\`.`;
+        `ℹ️ [SysTestMethod] and [SysTestCheckInTest] are in ApplicationFoundation. The model needs a ` +
+        `reference to **TestEssentials** only if you add [SysTestCategory], [SysTestOwner] or ` +
+        `[SysTestPriority]. Call a static method as \`Class::method()\`, without the instance. Details: \`get_knowledge(topic="unit-testing")\`.`;
     } else if (args.pattern === 'sysoperation') {
       // sysoperation is handled separately so we can pass the optional serviceMethod param
       let finalName = applyObjectPrefix(args.name, prefix, resolvedModelName || undefined);
@@ -3182,6 +3185,9 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
             (isAsGivenNamingMode() && !(PATTERN_BASE_TYPE[args.pattern] && classFormatsActive())
               ? `\n⚠️ naming.prefixSource=as-given: names derived here carry no token and are written exactly ` +
                 `as passed — rename them by the project's instruction file before d365fo_file(action="create").`
+              : '') +
+            (/literalStr\("(?!@)/.test(code)
+              ? '\n⚠️ The texts in literalStr("…") and defaultCaption() are placeholders: replace them with labels, xppbp reports raw text.'
               : '') +
             // Only the CoC signature rule earns a line here: guessing static vs
             // instance produces code that fails to compile. The rest was a menu

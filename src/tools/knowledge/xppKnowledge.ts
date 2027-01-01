@@ -195,7 +195,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   {
     id: 'sysoperation',
     title: 'SysOperation Framework (replaces RunBase)',
-    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'controller', 'service', 'srsreportruncontroller'],
+    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'data contract', 'controller', 'service', 'srsreportruncontroller'],
     summary:
       'D365FO uses the SysOperation framework for batch-capable operations. ' +
       'RunBase still works but is legacy — new code should always use SysOperation. ' +
@@ -285,7 +285,7 @@ class MyProcessContract
 }`,
       },
     ],
-    related: ['transactions', 'error-handling'],
+    related: ['sysoperation-ui-attributes', 'transactions', 'error-handling'],
   },
 
   // ── Transactions ────────────────────────────────────────────────────────
@@ -583,13 +583,15 @@ final class SalesFormLetter_MyModel_Extension
       'Data event types: Inserting, Inserted, Updating, Updated, Deleting, Deleted, ValidatedWrite, ValidatedDelete, ValidatingWrite, ValidatingDelete, etc.',
       'Custom delegates: use [SubscribesTo(classStr(X), delegateStr(X, myDelegate))]',
       'Pre/Post: use [PreHandlerFor(classStr(X), methodStr(X, myMethod))] or PostHandlerFor',
-      'Handlers bound by attribute (SubscribesTo, PreHandlerFor, PostHandlerFor and the table data-event attribute) MUST be public static void. A handler added at run time with += eventhandler(this.myHandler) may be an INSTANCE method (xppc-verified)',
-      'DataEventHandler signature: static void handler(Common _sender, DataEventArgs _e)',
-      'Validating events: cast _e to ValidateEventArgs, call _e.parmValidateResult(false) to fail',
+      'Write handlers bound by attribute as public static void. The compiler rejects a private or protected one, a non-static one, and a return type other than void on a data event or a delegate (xppc-verified).'
+        + ' A handler added at run time with += eventhandler(this.myHandler) may be an INSTANCE method (xppc-verified)',
+      'DataEventHandler signature: public static void handler(Common _sender, DataEventArgs _e), with exactly these two types: CustTable _sender or ValidateEventArgs _e in the header does not compile. Narrow inside: CustTable custTable = _sender as CustTable',
+      'Validating events: ValidateEventArgs args = _e as ValidateEventArgs; then args.parmValidateResult(false) to fail. The method is on ValidateEventArgs, not on the declared _e',
       'NEVER use SubscribesTo + delegateStr for standard table data events — use DataEventHandler',
       'REUSE BEFORE CREATING: call extension_info(mode="events") first — if a handler class for the target already exists in the custom model, add the new handler method there instead of creating a parallel class',
       'Both _EH and _EventHandler handler-class naming styles exist — follow the style already used in the model; never introduce a feature-named handler class (<Form>_<Feature>_EH) unless the user explicitly asks for a separate class',
       'Declare a delegate on the OWNING class: delegate void myThresholdCrossed(int _newValue) { } — void return, EMPTY body; raise it by simply calling this.myThresholdCrossed(x)',
+      'A delegate that asks for a value takes an EventHandlerResult as its last parameter: create it with newSingleResponse() (a second answer throws), raise the delegate, read result() only when hasResult(). The subscriber answers with _result.result(value). For yes/no use EventHandlerAcceptResult or EventHandlerRejectResult',
       'Runtime subscription: instance.myDelegate += eventhandler(this.onSomething) or += eventhandler(MyObserver::onSomethingStatic); -= unsubscribes',
       'Attribute-subscribed handlers have NO guaranteed firing order — never encode ordering assumptions across handlers',
     ],
@@ -619,6 +621,34 @@ final class SalesFormLetter_MyModel_Extension
         {
             validateArgs.parmValidateResult(
                 checkFailed("@MyModel:CreditLimitExceeded"));
+        }
+    }
+}`,
+      },
+      {
+        label: 'Delegate that returns a value, and its subscriber',
+        code: `class ContosoRentCalculator
+{
+    static delegate void resolveDiscount(CustGroupId _custGroupId, EventHandlerResult _result)
+    {
+    }
+
+    public static Percent discount(CustGroupId _custGroupId)
+    {
+        EventHandlerResult result = EventHandlerResult::newSingleResponse();
+        ContosoRentCalculator::resolveDiscount(_custGroupId, result);
+        return result.hasResult() ? result.result() : 0;
+    }
+}
+
+class ContosoRentCalculator_EventHandler
+{
+    [SubscribesTo(classStr(ContosoRentCalculator), staticDelegateStr(ContosoRentCalculator, resolveDiscount))]
+    public static void ContosoRentCalculator_resolveDiscount(CustGroupId _custGroupId, EventHandlerResult _result)
+    {
+        if (_custGroupId == '10')
+        {
+            _result.result(5.0);
         }
     }
 }`,
@@ -1232,9 +1262,10 @@ MyRentEquipmentId newId = numSeq.num();
       'Create separate privilege for each access level: MyFormView (Read), MyFormMaintain (Update)',
       'Duty = business function: "Maintain customer records" → groups related privileges',
       'Role = job function: "Accounts receivable clerk" → groups duties',
+      'Data entities (OData, data management) are granted by DataEntityPermissions on a privilege, not by an entry point: a list of { Name, Grant }. One privilege Maintain, one View per entity is what Microsoft ships',
       'Table permissions: set on the privilege entry point, cascading to related tables',
       'XDS (Extensible Data Security): row-level security policies (AxSecurityPolicy) that filter records via a constrained query + policy context',
-      'Use security_info(mode="coverage") to check what covers a form/table/menu item',
+      'Use security_info(mode="coverage") to check what covers a form/table/menu item/data entity',
       'Use security_info(mode="artifact") to inspect a role/duty/privilege hierarchy',
       'This topic is the conceptual overview — see security-privileges-duties for privilege/duty/role authoring (XML, generate_object, access levels)',
     ],
@@ -3553,6 +3584,7 @@ select salesTable where salesTable.ShippingDateRequested == cutoffDate;`,
       'Extension class shape: [ExtensionOf(<Str>(...))] final class <Target>_Extension — MUST be final, or static when it holds only static methods',
       '[Hookable(false)] blocks CoC entirely. [Wrappable(false)] blocks wrapping; final methods need [Wrappable(true)] to allow wrapping',
       'Form-nested wrapping uses formdatasourcestr, formdatafieldstr, formControlStr. Cannot ADD new methods via CoC — only wrap existing ones (init, validateWrite, clicked, …). Only KERNEL methods of these nested types can be wrapped: a wrapper on a method the form itself adds in X++ compiles and never runs (Learn method-wrapping-coc — see extension-runtime-semantics)',
+      'An extension class cannot have: extends or implements, a delegate, a protected field, or a new() with parameters. An extension of a table, view, map or data entity cannot have any field, not even static or const; extensions of classes and forms can (xppc-verified, validate_code rule EXT002)',
       'Wrappers can read/call protected members of the augmented class (PU9+); cannot reach private',
       'Pre-processing: call business logic before next. Post-processing: call next first, then business logic. Wrap: call next inside the logic',
       `Use ${READ_METHOD_OPTIONS} to get exact parameter types before writing the wrapper`,
@@ -5621,7 +5653,7 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
     rules: [
       'The four attributes and their senders (shipped signatures): [FormEventHandler(formStr(MyForm), FormEventType::Initialized)] public static void h(xFormRun _sender, FormEventArgs _e) — note xFormRun, not FormRun; [FormControlEventHandler(formControlStr(MyForm, MyButton), FormControlEventType::Clicked)] public static void h(FormControl _sender, FormControlEventArgs _e); [FormDataSourceEventHandler(formDataSourceStr(MyForm, MyTable), FormDataSourceEventType::Activated)] public static void h(FormDataSource _sender, FormDataSourceEventArgs _e); [FormDataFieldEventHandler(formDataFieldStr(MyForm, MyTable, MyField), FormDataFieldEventType::Modified)] public static void h(FormDataObject _sender, FormDataFieldEventArgs _e)',
       'Event types that actually occur in shipped handlers — FormEventType: Initializing, Initialized, PostRun, Activated, Closing. FormControlEventType: Clicked, Modified, Lookup, Validating, Validated, Enter, GotFocus, PageActivated, SelectionChanged, TabChanged, JumpRef, Expanded. FormDataSourceEventType: Initialized, Activated, Created, Written, Writing, ValidatingWrite, ValidatedWrite, Deleting, Deleted, ValidatingDelete, ValidatedDelete, InitValue, QueryExecuting, QueryExecuted, SelectionChanged, LeavingRecord, MarkChanged, PostLinkActive. FormDataFieldEventType: Modified, Validating, Validated, JumpRef',
-      'The handler is static and lives in any class — one handler class per form is the readable convention; the compiler does not care where it sits',
+      'The handler is public static and lives in an ordinary class, by convention one per form. Only a class with [ExtensionOf(formStr(…))] can also handle the events of its form in instance methods (200 shipped handlers do). In an extension of a class the compiler warns: "Adding event handlers in extension classes is not recommended"',
       'Reach the form from the sender: FormRun formRun = _sender as FormRun (or _sender.formRun() on a control/datasource), then formRun.dataSource(formDataSourceStr(MyForm, MyTable)) and formRun.design().controlName(formControlStr(MyForm, MyControl))',
       'Lookup is the one event you usually want on a control: subscribe to FormControlEventType::Lookup, build a SysTableLookup, then call CancelSuperCall() to replace the standard lookup — without it BOTH lookups run. The method is NOT on the declared parameter: `_e.CancelSuperCall()` is a compile error, "Class \'FormControlEventArgs\' does not contain a definition for \'CancelSuperCall\'" (xppc-verified). Narrow it first: `FormControlCancelableSuperEventArgs cancelArgs = _e as FormControlCancelableSuperEventArgs;` and test the result before calling',
       'A data source write is cancelled the same way and with its own args type: in a ValidatingWrite handler, `FormDataSourceCancelEventArgs cancelArgs = _e as FormDataSourceCancelEventArgs;` then `cancelArgs.cancel(true)` (xppc-verified)',
@@ -5672,7 +5704,8 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
     keywords: ['runtime function', 'predefined function', 'global function', 'strlen', 'substr', 'strfmt',
                'conpeek', 'conlen', 'any2str', 'str2int', 'num2str', 'date2str', 'mkdate', 'round', 'decround',
                'abs', 'power', 'today', 'curext', 'curuserid', 'funcname', 'prmisdefault', 'newguid', 'sleep',
-               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace'],
+               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace',
+               'string function', 'strupr', 'strlwr', 'strltrim', 'strrtrim', 'strlrtrim', 'strfind', 'strrep'],
     summary:
       'The ~170 functions that are not members of any class. The compiler is the authority on which ' +
       'exist and how many arguments each takes (validate_code checks it as FN001/FN002 from a captured ' +
@@ -6064,6 +6097,31 @@ final class MyRentalForm_Extension
   // Each rule names the Learn page it comes from (dev-ref/xpp-data/<page> or
   // dev-ref/<page>, extensibility/<page>). Where a probe on a UDE answered
   // differently from the page, the rule says both and which one to code against.
+  {
+    id: 'delete-rules',
+    title: 'Delete rules of a table: OnDelete of a relation, or a delete action',
+    keywords: ['delete action', 'delete actions', 'deleteaction', 'ondelete', 'on delete', 'cascade', 'cascade delete',
+               'restricted', 'cascaderestricted', 'delete rule', 'delete lines with header'],
+    summary:
+      'What happens to related records when a record is deleted is declared in metadata, in one of two ways: ' +
+      'OnDelete on the relation of the CHILD table, or a delete action on the PARENT table. Use one of them, never both.',
+    rules: [
+      'OnDelete on the relation of the child table: None (the default), Restricted (the parent cannot be deleted while children exist), Cascade (children are deleted too), CascadeRestricted. Shipped tables use Cascade and Restricted',
+      'A delete action stands on the parent table (<DeleteActions>) and names the child table; most shipped ones name no relation',
+      'Both for one relation do not build: xppc reports "The delete action is specified in both the DeleAction node, and the OnDelete property of the relation". A delete action may name a relation only when its OnDelete is None',
+      'Lines of a header: the relation line → header with OnDelete Cascade. Reference to master data (CustTable, InventTable): Restricted',
+      'A relation without OnDelete and without a delete action is what xppbp reports as BPCheckMissingDeleteActions',
+      'Set it with d365fo_file: relations[].onDelete on create (default Restricted), relationOnDelete on add-relation, also for a relation that exists; or add-delete-action on the parent table',
+      'skipDeleteActions(true) before delete_from leaves delete actions out. A delete action turns delete_from into row by row (see set-based-fallback)',
+    ],
+    related: ['set-based-fallback'],
+    // Checked again in the 18,957 shipped tables: 1,496 relations with Cascade, 953 with Restricted,
+    // 18 with CascadeRestricted; 2,608 of 2,884 delete actions name no relation.
+    sources: [
+      { kind: 'code', path: 'src/tools/xml/tableBpDefaults.ts' },
+      { kind: 'code', path: 'tests/tools/deleteActionRelation.test.ts' },
+    ],
+  },
   {
     id: 'set-based-fallback',
     title: 'When insert_recordset / update_recordset / delete_from fall back to row by row (the Learn table)',
@@ -6585,6 +6643,9 @@ function containsPart(text: string, part: string): boolean {
 
 function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
   let score = 0;
+  const attributes = queryTokens.map(t => t.replace(/attribute$/, '')).filter((t, i) => t !== queryTokens[i] && t.length > 3);
+  // The full name of an attribute whose short name is a keyword.
+  if (entry.keywords.some(k => attributes.includes(k))) score += 20;
   const titleLower = entry.title.toLowerCase();
   const summaryLower = entry.summary.toLowerCase();
 
@@ -6681,9 +6742,11 @@ function distinctiveTokens(topic: string): string[] {
  */
 function isDocumentedByName(token: string): boolean {
   const t = token.toLowerCase();
+  // X++ takes an attribute class with or without its suffix.
+  const attribute = t.replace(/attribute$/, '');
   return KNOWLEDGE_BASE.some(entry =>
     entry.id === t ||
-    entry.keywords.some(k => k === t || k.includes(t)) ||
+    entry.keywords.some(k => k === t || k.includes(t) || k === attribute) ||
     entry.title.toLowerCase().includes(t) ||
     entry.summary.toLowerCase().includes(t));
 }
@@ -6719,6 +6782,14 @@ function unknownTokenNotice(topic: string): string {
 /** Below this share of the best score an entry matched a stray word of the query, not the query. */
 const RELEVANT_SHARE = 1 / 3;
 
+/** The whole query is a keyword of several words: that beats matches of its single words. */
+const PHRASE_SCORE = 20;
+
+/** Lower case, one space between words, without a plural `s`: "Data contracts" → "data contract". */
+function singular(text: string): string {
+  return text.toLowerCase().trim().split(/[\s_-]+/).map(w => w.replace(/([^s])s$/, '$1')).join(' ');
+}
+
 function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: number } {
   const tokens = tokenize(topic);
 
@@ -6730,8 +6801,13 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
     };
   }
 
+  // An id with a hyphen names one entry, however many others share its words.
+  const byId = KNOWLEDGE_BASE.find(e => e.id.includes('-') && e.id === topic.trim().toLowerCase());
+  if (byId) return { entries: [byId], topScore: PHRASE_SCORE };
+
+  const phrase = singular(topic);
   const scored = KNOWLEDGE_BASE
-    .map(entry => ({ entry, score: scoreEntry(entry, tokens) }))
+    .map(entry => ({ entry, score: scoreEntry(entry, tokens) + (entry.keywords.some(k => singular(k) === phrase) ? PHRASE_SCORE : 0) }))
     .filter((item, _i, all) => item.score > 0 && item.score >= Math.max(...all.map(a => a.score)) * RELEVANT_SHARE)
     .sort((a, b) => b.score - a.score);
 
@@ -6786,7 +6862,7 @@ function renderDetailed(entry: KnowledgeEntry): string {
 }
 
 /** Whole entries up to the budget, best first, and the ids of those that matched and are not here. */
-function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number): string {
+function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number, given?: Set<string>): string {
   if (entries.length === 0) {
     return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
       KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
@@ -6797,12 +6873,17 @@ function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRI
   const left: string[] = [];
   let used = 0;
   for (const entry of entries) {
+    if (given?.has(entry.id)) {
+      shown.push(`_${entry.title} (\`${entry.id}\`): given above._\n`);
+      continue;
+    }
     const text = render(entry);
     if (shown.length > 0 && (left.length > 0 || shown.length >= MAX_ENTRIES[format] || used + text.length > budget)) {
       left.push(entry.id);
       continue;
     }
     shown.push(text);
+    given?.add(entry.id);
     used += text.length;
   }
   if (left.length === 0) return shown.join('\n');
@@ -6816,8 +6897,11 @@ const MAX_NAMED_LEFT = 6;
 
 // ─── Tool Handler ───────────────────────────────────────────────────────────
 
-/** `budget`: the characters this answer may take, less than the default when it is one of several topics. */
-export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET) {
+/**
+ * `budget`: the characters this answer may take, less than the default when it is one of several
+ * topics. `given`: the entries the topics before it were answered with; they are only named again.
+ */
+export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET, given?: Set<string>) {
   try {
     const args = XppKnowledgeArgsSchema.parse(request.params.arguments);
     const { entries, topScore } = searchKnowledge(args.topic);
@@ -6831,7 +6915,7 @@ export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER
         entries.map(e => `- \`${e.id}\`: **${e.title}**`).join('\n') +
         '\n\n_Query a specific topic with `get_knowledge(kind="knowledge")` for rules and code examples._';
     } else {
-      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget);
+      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget, given);
 
       // Two guards, and they answer different questions. The score one asks
       // whether ANYTHING matched well; the token one asks whether the specific

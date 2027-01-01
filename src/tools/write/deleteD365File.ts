@@ -54,7 +54,7 @@ import {
   axFolderForObjectType, resolveMembership, projectDisplayName,
 } from '../../workspace/projectMembership.js';
 import { forgetCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
-import { removeCompilerMetadataFor } from '../sdlc/compilerMetadataPrune.js';
+import { removeCompilerMetadataFor, removeGeneratedSourceFor } from '../sdlc/compilerMetadataPrune.js';
 import { crossModelWriteRefusal } from '../../utils/crossModelWriteGuard.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
@@ -65,6 +65,7 @@ import {
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { resourceContentPath } from '../xml/resourceXml.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
+import { inGitWorkTree } from '../../utils/gitWorkTree.js';
 
 const DeleteD365FileArgsSchema = z.object({
   objectType: z.string().describe('AOT object type — the same enum action="create" takes.'),
@@ -347,6 +348,8 @@ export async function handleDeleteD365File(
   // manifests until an incremental build of this server prunes it.
   const removedMeta = await removeCompilerMetadataFor(filePath);
   if (removedMeta) indexNote += `\n🧹 Removed its compiler-metadata copy: ${removedMeta}`;
+  const removedSource = await removeGeneratedSourceFor(filePath);
+  if (removedSource) indexNote += `\n🧹 Removed the X++ generated for it: ${removedSource}`;
   indexNote += resourceNote;
   try {
     await bridgeRefreshProvider(context?.bridge);
@@ -455,8 +458,10 @@ export async function handleDeleteD365File(
         // reader can no longer act on, and the undo paragraph restated in prose what
         // the one call already says.
         `\n\nNext: build_d365fo_project — every remaining reference to "${resolvedName}" is now a compile error ` +
-        `(find_references lists them).\n` +
-        `Undo (git-backed models only): d365fo_file(action="undo", filePath="${filePath}") restores the XML` +
+        `(the build lists them all; find_references knows those recorded by the last build with cross-references).\n` +
+        (!inGitWorkTree(filePath)
+          ? 'The model is not in a git repository, so undo cannot restore the XML: take it from source control or a backup'
+          : `Undo: d365fo_file(action="undo", filePath="${filePath}") restores the XML if it was committed`) +
         (unregistered.length > 0
           ? `, but not the project entr${unregistered.length === 1 ? 'y' : 'ies'} removed above — re-add ` +
             `\`${axFolder}\\${resolvedName}\` in ${unregistered.join(', ')} by hand or from source control.`
