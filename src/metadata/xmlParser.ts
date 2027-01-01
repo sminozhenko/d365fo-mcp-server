@@ -554,14 +554,22 @@ export class XppMetadataParser {
     const viewFields = this.ensureArray(fieldsData.AxViewField);
     const allFields = [...entityFields, ...viewFields];
 
-    return allFields.map((field: any) => ({
-      name: field.Name || 'unknown',
-      dataSource: field.DataSource || undefined,
-      dataField: field.DataField || undefined,
-      dataMethod: field.DataMethod || undefined,
-      labelId: this.extractLabelId(field.Label),
-      isComputed: !!field.DataMethod,
-    }));
+    return allFields.map((field: any) => {
+      // An entity names the method in ComputedFieldMethod, a view in ViewMethod, a few in Method.
+      const dataMethod = field.ComputedFieldMethod || field.ViewMethod || field.Method || undefined;
+      // IsComputedField=No wins over a method: 2 shipped fields have both.
+      const isVirtual = field.IsComputedField === 'No';
+      const hasNoSourceField = /Unmapped|Computed/.test(field['i:type'] ?? '');
+      return {
+        name: field.Name || 'unknown',
+        dataSource: field.DataSource || undefined,
+        dataField: field.DataField || undefined,
+        dataMethod,
+        labelId: this.extractLabelId(field.Label),
+        isComputed: hasNoSourceField && !isVirtual,
+        isVirtual,
+      };
+    });
   }
 
   private parseViewDataSources(node: any, parent?: string, out: XppViewDataSourceInfo[] = []): XppViewDataSourceInfo[] {

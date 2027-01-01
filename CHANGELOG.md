@@ -95,6 +95,13 @@ those are called out explicitly below.
   `EntityKey (primary): CustomerAccount, FromDate`. Without the bridge, the reply shows the
   fields of the primary key, not only its name. Rebuild or update the C# bridge to get the
   list of keys.
+- **`get_object_info` shows where a computed or virtual field of a data entity or view gets its
+  value.** The code read a property that these fields do not have, so they looked like mapped
+  fields without a source. An entity now says `IsOverdue → computed by computeIsOverdue()` or
+  `Comment → virtual (filled in X++ code)`; a view, and an entity without the C# bridge, lists
+  them in sections of their own. Update the C# bridge to get this. Without the bridge, run
+  the extraction again: only an object that has no extracted copy is read from its XML at once.
+  No re-index is needed.
 
 ## [1.29.1] — 2026-12-31
 

@@ -125,9 +125,12 @@ export interface XppViewFieldInfo {
   name: string;
   dataSource?: string;
   dataField?: string;
+  /** The method that computes the value of a computed field. */
   dataMethod?: string;
   labelId?: string;
   isComputed: boolean;
+  /** An entity field that is not in the database: X++ code fills it. */
+  isVirtual: boolean;
 }
 
 export interface XppViewRelationFieldInfo {
