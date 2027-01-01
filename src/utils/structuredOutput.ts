@@ -98,6 +98,10 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       totalIsLowerBound: BOOL,
       /** With a lower bound: the most references there can be, when that is known. */
       totalAtMost: INT,
+      /** Without a total: the path the calls are recorded under, and its references for all objects together. */
+      recordedUnder: STR,
+      recordedUnderTotal: INT,
+      recordedUnderTotalIsLowerBound: BOOL,
       /** Reports that use the target, from the symbol index; not part of `total`. */
       reports: INT,
       /** Label uses only the symbol index has, when the database has others; not part of `total`. */

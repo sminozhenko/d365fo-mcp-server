@@ -30,6 +30,59 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` no longer answers 0 for a method that a table or class inherits from its
+  parent or from `Common`.** The cross-reference database records a call of
+  `InventTransOrigin.insert` under `Common`, one of `DirPerson.insert` under its parent table. The
+  reply now says that the callers are not known, where the references are and how many
+  (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
+  maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
+  the reply for one that an extension class adds or wraps, or only a kernel class declares.
+- **`d365fo_file` no longer says that correct X++ "will fail the build"** after a
+  `replace-code` of part of a method, or a new interface method with a return type (#1617).
+  Since 1.29.1 the part was checked as if it were complete code: a statement in a table
+  extension was reported as a field (EXT002), the end of a call as an unmatched bracket
+  (LEX001), an `else if` as a method without a return (RET001). Now the changed methods are
+  checked before and after the edit, and only what the edit broke is reported, with its line
+  in the file.
+- **`validate_code` no longer reports correct macros and protected calls when the index keeps
+  no stored source.** With `index.storeObjectSource=false`, `mode="references"` took a missing
+  copy for "nothing there": a macro of an indexed library gave "No macro and no macro library
+  in view is called …", and a call to a protected method declared two or more levels up gave
+  "is protected". It now reads the AOT file instead, which also brings back the errors it
+  missed there, such as an undeclared field. When the file cannot be read either, it reports
+  nothing that depends on it. No re-index is needed. (#1617)
+- **Every tool now finds the file of an indexed object in the configured packages folders.**
+  About 20 readers looked only in `<drive>:\AosService\PackagesLocalDirectory`, and not at all
+  for the path of a build agent in a downloaded index. So on such an index the form generator
+  called `CustTable` stale, and `labels(action="list")` found no label file. Now all of them
+  search the writable folder, `additionalMetadataPaths`, `packagePath`, Microsoft's folder and
+  the detected ones, in this order; the first copy wins. Readers that took `packagePath` before
+  the writable folder can now return the writable copy. No re-index is needed. (#1617)
+- **A file that cannot be found is no longer reported as deleted by the form generator, and one
+  rule decides it for all tools.** A file missing from a packages folder on this machine was
+  deleted, and a copy in another folder does not replace it: after moving a model to another
+  folder, re-index it. `REINDEX_ON_READ` now also works for models outside `AosService`. With an
+  index of another application version, `labels` marks a standard label that the local file does
+  not have, and says to use another label when the model is Microsoft's. (#1617)
+- **`validate_code(mode="references")` checks fields and methods of a table that shares its name
+  with a variable.** With `CustTable custTable;` in the code, `fieldNum(CustTable, NoSuchField)`,
+  `tableMethodStr` and every other intrinsic on `CustTable` were skipped and still counted as
+  verified; with a variable of another name the same call was an error. Both are checked now.
+  Writes with `GROUNDING_ENFORCE=true` use the same check: they refuse such a name too, and a
+  field of a map, whose fields the index does not hold.
+- **A field that a table inherits is no longer reported as unknown.** `Name` on `DirPerson` is
+  declared on its parent table `DirPartyTable`, and the check looked only at the table itself. It
+  now follows the parent tables, and names them when the field is on none of them. The parent is
+  read from the XML that the index stores, so an index built without it
+  (`index.storeObjectSource` off) still reports such a field.
+- **Fewer false errors on data entities and maps in `validate_code(mode="references")`.**
+  `delegateStr`, `staticDelegateStr`, `dataEntityDataSourceStr` and `tableFieldGroupStr` accept a
+  data entity, and `delegateStr` and `staticDelegateStr` a map. An unknown field of an entity that
+  has an extension is a warning, because the index does not hold the fields the extension adds.
+- **`d365fo_file(action="create")` with `GROUNDING_ENFORCE=true` accepts a new object whose code
+  names the object itself**, for example `tableNum(ContosoRentTable)` in the `find` method of the
+  new table `ContosoRentTable`. Pass the full object name: when the tool adds the model prefix,
+  the code is still refused.
 - **`get_object_info` for a data entity shows the names of its data sources.** The list had
   only their tables, so a table that is joined twice appeared twice under the same name
   (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were

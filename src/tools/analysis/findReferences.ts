@@ -38,10 +38,11 @@ import {
   withoutRecorded,
 } from './indexedLabelUses.js';
 import { findReportUses, REPORT_TOTAL_CHARS, reportTarget, reportUsesText, withReportUses } from './reportUses.js';
+import { inheritedCallers, methodOfPath, type InheritedCallers } from './inheritedCallers.js';
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 // No maximum: a larger limit lists more where more rows exist (several declaring
@@ -233,6 +234,12 @@ function buildScopedEmptyResult(
   out += `\n**If you expected results:** verify the owner type and method name, `;
   out += `or pass an explicit AOT path as \`targetName\` (e.g. \`/Classes/MyClass/Methods/myMethod\`).\n`;
   return { content: [{ type: 'text', text: out }] };
+}
+
+/** The answer when the calls are recorded under the type that declares the method (inheritedCallers.ts). */
+function buildInheritedResult(displayName: string, inherited: InheritedCallers, source: string) {
+  const text = `# References to \`${displayName}\`\n\n${inherited.headline}\n_Source: ${source}_\n\n${inherited.body}`;
+  return { content: [{ type: 'text' as const, text }], structuredContent: inherited.facts };
 }
 
 /**
@@ -795,8 +802,20 @@ async function findReferencesCore(
     // On 'error'/'unavailable' fall through to the FTS heuristic instead of reporting
     // a confident "0 references" we can't stand behind.
     if (memberScoped && bridgeOutcome.status === 'empty') {
-      return appendText(extensionMethodsUnresolved && owner
-        ? buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel)
+      const ofOwner = owner && !owner.includes('.') && wantsMethod
+        ? { owner, method: memberName, maybeField: targetType !== 'method' } : null;
+      const method = isAotPath ? methodOfPath(cleanTargetName) : ofOwner;
+      // Only X++ code calls a method, so a zero from metadata alone stands.
+      const inherited = xref && method && referencedFrom !== 'metadata'
+        ? await inheritedCallers(xref, symbolIndex.getReadDb(), method)
+        : null;
+      if (extensionMethodsUnresolved && owner) {
+        const own = buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel);
+        return appendText(inherited
+          ? { ...appendText(own, `\n${inherited.body}`), structuredContent: inherited.facts } : own, gap);
+      }
+      return appendText(inherited
+        ? buildInheritedResult(targetName, inherited, sourceLabel)
         : buildScopedEmptyResult(targetName, bridgeTargets, sourceLabel), gap);
     }
 
