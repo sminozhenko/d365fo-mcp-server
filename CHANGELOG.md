@@ -37,6 +37,13 @@ those are called out explicitly below.
   (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
   maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
   the reply for one that an extension class adds or wraps, or only a kernel class declares.
+- **`d365fo_file` no longer says that correct X++ "will fail the build"** after a
+  `replace-code` of part of a method, or a new interface method with a return type (#1617).
+  Since 1.29.1 the part was checked as if it were complete code: a statement in a table
+  extension was reported as a field (EXT002), the end of a call as an unmatched bracket
+  (LEX001), an `else if` as a method without a return (RET001). Now the changed methods are
+  checked before and after the edit, and only what the edit broke is reported, with its line
+  in the file.
 
 ## [1.29.1] — 2026-12-31
 
