@@ -30,6 +30,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` no longer answers 0 for a method that a table or class inherits from its
+  parent or from `Common`.** The cross-reference database records a call of
+  `InventTransOrigin.insert` under `Common`, one of `DirPerson.insert` under its parent table. The
+  reply now says that the callers are not known, where the references are and how many
+  (`recordedUnder`, `recordedUnderTotal`; `searched` is false, `total` is left out). Also for
+  maps, views and data entities. Unchanged: a 0 for a method that the object declares itself, and
+  the reply for one that an extension class adds or wraps, or only a kernel class declares.
 - **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
   a full build.** A full build stores the files of a custom model relative to
   `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
