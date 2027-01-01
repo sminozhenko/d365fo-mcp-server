@@ -42,7 +42,7 @@ import { inheritedCallers, methodOfPath, type InheritedCallers } from './inherit
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 // No maximum: a larger limit lists more where more rows exist (several declaring

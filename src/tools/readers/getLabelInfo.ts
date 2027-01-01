@@ -7,7 +7,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { indexedFileRoots, loadIndexedFileRoots, resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { labelMissingOnDisk } from '../../utils/labelDiskCheck.js';
@@ -36,7 +36,8 @@ function emptyLabelFiles(symbolIndex: XppServerContext['symbolIndex'], model?: s
   if (!model) return [];
   try {
     const paths = [...(symbolIndex.getIndexedFilePaths?.(model) ?? []), ...(symbolIndex.getAllLabelFilePaths?.() ?? [])];
-    return [...new Set(paths.map(p => resolveIndexedFilePath(p)))].filter(p => {
+    const roots = indexedFileRoots();
+    return [...new Set(paths.map(p => resolveIndexedFilePath(p, { roots })))].filter(p => {
       const m = /[\\/]([^\\/]+)[\\/]AxLabelFile[\\/]LabelResources[\\/][^\\/]+[\\/]([^\\/.]+)\.[^\\/]*\.label\.txt$/i.exec(p);
       return m !== null && m[1].toLowerCase() === model.toLowerCase() &&
         (!labelFileId || m[2].toLowerCase() === labelFileId.toLowerCase()) && existsSync(p);
@@ -220,9 +221,10 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
     // would have switched the check off in the one place it had to fire. What
     // makes the big files affordable is the read budget in labelMissingOnDisk:
     // the @SYS sweep that measured 17 s now gives up at 218 ms with no verdict.
+    const labelRoots = await loadIndexedFileRoots();
     const indexedPaths = symbolIndex
       .getLabelFilePaths(first.labelFileId, first.model)
-      .map(p => p.filePath);
+      .map(p => resolveIndexedFilePath(p.filePath, { roots: labelRoots }));
     //
     // The STORED id goes to the disk check, never the caller's (#888). The file
     // holds `@GLS4170035=Accountants`, so probing it with the bare `GLS4170035`

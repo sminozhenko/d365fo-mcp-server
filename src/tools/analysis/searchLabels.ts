@@ -25,6 +25,7 @@ import { isWorkspaceModel } from '../../workspace/workspaceModels.js';
 import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import { normalizeLabelText } from '../../utils/labelText.js';
 import { labelsMissingOnDisk } from '../../utils/labelDiskCheck.js';
+import { loadIndexedFileRoots, resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { recordLabelSearch, repeatSearchNotice, searchBudgetNotice } from '../../utils/labelSearchHistory.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
 
@@ -126,10 +127,11 @@ async function findStaleRows(
     groups.set(key, group);
   }
 
+  const roots = groups.size > 0 ? await loadIndexedFileRoots() : [];
   for (const group of groups.values()) {
     let paths: string[];
     try {
-      paths = symbolIndex.getLabelFilePaths(group.labelFileId, group.model).map(p => p.filePath);
+      paths = symbolIndex.getLabelFilePaths(group.labelFileId, group.model).map(p => resolveIndexedFilePath(p.filePath, { roots }));
     } catch {
       continue; // No indexed path — no verdict, which is the silent answer.
     }

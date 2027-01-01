@@ -51,6 +51,13 @@ those are called out explicitly below.
   "is protected". It now reads the AOT file instead, which also brings back the errors it
   missed there, such as an undeclared field. When the file cannot be read either, it reports
   nothing that depends on it. No re-index is needed. (#1617)
+- **Every tool now finds the file of an indexed object in the configured packages folders.**
+  About 20 readers looked only in `<drive>:\AosService\PackagesLocalDirectory`, and not at all
+  for the path of a build agent in a downloaded index. So on such an index the form generator
+  called `CustTable` stale, and `labels(action="list")` found no label file. Now all of them
+  search the writable folder, `additionalMetadataPaths`, `packagePath`, Microsoft's folder and
+  the detected ones, in this order; the first copy wins. Readers that took `packagePath` before
+  the writable folder can now return the writable copy. No re-index is needed. (#1617)
 
 ## [1.29.1] — 2026-12-31
 
