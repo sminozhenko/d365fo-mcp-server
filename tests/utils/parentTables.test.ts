@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
-import { inheritanceParent, parentTablesOf } from '../../src/utils/parentTables';
+import { parentTablesOf } from '../../src/utils/parentTables';
 import type { DbLike } from '../../src/utils/symbolLookup';
 
 let db: DbLike;
@@ -34,7 +34,11 @@ describe('parentTablesOf', () => {
     ['the whole chain, nearest first', 'contosotruck', { tables: ['ContosoVehicle', 'ContosoAsset'] }],
     ['none for a root table', 'ContosoAsset', { tables: [] }],
     ['each table once when the chain runs in a circle', 'ContosoLoopA', { tables: ['ContosoLoopB'] }],
-    ['none for a name that is not a table', 'ContosoView', { tables: [] }],
+    [
+      'unknown for a name that is no table in the index',
+      'ContosoView',
+      { tables: [], stoppedAt: { table: 'ContosoView', reason: 'not-indexed' } },
+    ],
     [
       'a parent that is not in the index',
       'ContosoStray',
@@ -52,11 +56,5 @@ describe('parentTablesOf', () => {
     ],
   ])('gives %s', (_case, name, expected) => {
     expect(parentTablesOf(db, name)).toEqual(expected);
-  });
-});
-
-describe('inheritanceParent', () => {
-  it('ignores <Extends> without SupportInheritance', () => {
-    expect(inheritanceParent('<AxTable><Extends>ContosoAsset</Extends><Fields /></AxTable>')).toBeUndefined();
   });
 });

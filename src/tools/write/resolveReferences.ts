@@ -45,7 +45,7 @@ import {
   indexedEnumValueNames,
   type EnumValueSet,
 } from './enumValueNames.js';
-import { parentTablesOf } from '../../utils/parentTables.js';
+import { parentTablesOf, type ParentTables } from '../../utils/parentTables.js';
 import { closestName, lookupClassConstant } from './classConstants.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { KERNEL_TYPE_NAMES } from '../../knowledge/kernelTypes.js';
@@ -594,14 +594,17 @@ function hasExtensionWithUnknownFields(deps: ResolverDeps, table: string): boole
 }
 
 /** Why the index cannot tell whether `table` has a field that is not among `names`; undefined when it can. */
-function fieldListGap(deps: ResolverDeps, table: string, names: string[], notIndexedParent?: string): FieldListGap | undefined {
+function fieldListGap(deps: ResolverDeps, table: string, names: string[], unknownParent?: ParentTables['stoppedAt']): FieldListGap | undefined {
   if (names.length === 0) return { reason: `the index holds no column list for ${table} at all (0 fields, 0 field-adding extensions)` };
-  if (notIndexedParent) return { reason: `the index does not hold ${notIndexedParent}, a table it extends` };
+  if (unknownParent) {
+    const missing = unknownParent.reason === 'not-indexed' ? '' : 'the parent of ';
+    return { reason: `the index does not hold ${missing}${unknownParent.table}, a table it extends` };
+  }
   if (hasExtensionWithUnknownFields(deps, table)) {
     return {
       reason: 'the index does not hold the fields that its data entity extensions add',
-      lookIn: `\`search(query="${table}", type="data-entity-extension")\` finds the extensions; ` +
-        '`get_object_info(objectType="data-entity-extension")` shows one.',
+      lookIn: `\`search(query="${table}", type="data-entity-extension")\` finds the extensions; the fields they add are ` +
+        'only in their XML files.',
     };
   }
   return undefined;
@@ -623,9 +626,10 @@ function fieldVerdict(deps: ResolverDeps, tableName: string, fieldName: string):
     // whether the index is even in a position to judge, and to name the field
     // the caller most likely meant.
     const names = [table, ...parents].flatMap(t => indexedFieldNames(deps, t));
-    // 'no-stored-xml' is no gap here: an index built without the copies would otherwise give
-    // no error for any table.
-    const gap = fieldListGap(deps, table, names, stoppedAt?.reason === 'not-indexed' ? stoppedAt.table : undefined);
+    // A stop at the table itself is no gap: a view has no parent, and an index built without the
+    // XML copies would give no error for any table.
+    const unknownParent = stoppedAt?.table.toLowerCase() === table.toLowerCase() ? undefined : stoppedAt;
+    const gap = fieldListGap(deps, table, names, unknownParent);
     return { found: false, gap, suggestion: prefixVariantOf(fieldName, names), parents };
   } catch {
     // DB error — say we could not look, rather than that the field is missing.

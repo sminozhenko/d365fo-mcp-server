@@ -27,14 +27,14 @@ export interface ParentTables {
   stoppedAt?: { table: string; reason: 'not-indexed' | 'no-stored-xml' };
 }
 
-/** No parents for a name that is not a table in the index, such as a view or a map. */
+/** For a name that is no table in the index (a new table, a view) the chain stops at that name. */
 export function parentTablesOf(db: DbLike, tableName: string): ParentTables {
   const tables: string[] = [];
   const seen = new Set<string>();
   let name = tableName;
   for (;;) {
     const table = lookupSymbolNocase(db, name, ['table']);
-    if (!table) return seen.size === 0 ? { tables } : { tables, stoppedAt: { table: name, reason: 'not-indexed' } };
+    if (!table) return { tables, stoppedAt: { table: name, reason: 'not-indexed' } };
     if (seen.has(table.name)) return { tables }; // a chain that runs in a circle
     if (seen.size > 0) tables.push(table.name);
     seen.add(table.name);

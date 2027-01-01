@@ -287,9 +287,9 @@ describe('resolveXppReferences — table inheritance', () => {
     const tablesDb = tables.getReadDb();
     const add = (name: string, type: string, parentName?: string) =>
       tables.addSymbol({ name, type, parentName, filePath: '/x.xml', model: 'Test' } as any);
-    const store = (name: string, parent: string) => (tablesDb as any)
+    const store = (name: string, parent?: string) => (tablesDb as any)
       .prepare("INSERT INTO object_source (object_type, name, model, xml_gz, indexed_at) VALUES ('table', ?, 'Test', ?, '')")
-      .run(name, gzipSync(`<AxTable><Name>${name}</Name><Extends>${parent}</Extends><SupportInheritance>Yes</SupportInheritance></AxTable>`));
+      .run(name, gzipSync(`<AxTable><Name>${name}</Name>${parent ? `<Extends>${parent}</Extends>` : ''}<SupportInheritance>Yes</SupportInheritance></AxTable>`));
     for (const [table, field] of [
       ['ContosoAsset', 'AssetId'], ['ContosoVehicle', 'Plate'], ['ContosoTruck', 'Axles'],
       ['ContosoLoopA', 'A'], ['ContosoLoopB', 'B'], ['ContosoOrphan', 'Own'],
@@ -300,6 +300,8 @@ describe('resolveXppReferences — table inheritance', () => {
     add('ContosoNoFields', 'table');
     add('ContosoPlainChild', 'table');
     add('Own', 'field', 'ContosoPlainChild');
+    store('ContosoAsset');
+    store('ContosoNoFields');
     store('ContosoVehicle', 'ContosoAsset');
     store('ContosoTruck', 'contosoVehicle');
     store('ContosoLoopA', 'ContosoLoopB');
@@ -308,6 +310,9 @@ describe('resolveXppReferences — table inheritance', () => {
     add('ContosoStray', 'table');
     add('Own', 'field', 'ContosoStray');
     store('ContosoStray', 'ContosoElsewhere');
+    add('ContosoHalfChain', 'table');
+    add('Half', 'field', 'ContosoHalfChain');
+    store('ContosoHalfChain', 'ContosoOrphan');
     inheritance = makeDeps(tablesDb);
   });
 
@@ -340,6 +345,17 @@ describe('resolveXppReferences — table inheritance', () => {
     const [finding] = findings('fieldNum(ContosoStray, Wings)');
     expect(finding).toMatchObject({ severity: 'warning', unverifiable: true });
     expect(finding.detail).toContain('the index does not hold ContosoElsewhere, a table it extends');
+  });
+
+  it('only warns when the chain stops at a parent without stored XML', () => {
+    const [finding] = findings('fieldNum(ContosoHalfChain, Wings)');
+    expect(finding).toMatchObject({ severity: 'warning', unverifiable: true });
+    expect(finding.detail).toContain('the index does not hold the parent of ContosoOrphan');
+  });
+
+  it('exempts nothing for the created object when the index cannot be read', () => {
+    const broken = { ...inheritance, db: { prepare: () => { throw new Error('damaged'); } }, beingCreated: 'ContosoNew' };
+    expect(resolveXppReferences('var x = tableNum(ContosoNew);', broken).violations).toHaveLength(1);
   });
 
   it('does not claim a parent was checked when the index keeps no copy of the table', () => {
