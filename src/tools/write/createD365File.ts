@@ -13,7 +13,7 @@ import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
 import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
-import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
+import { findIgnoredEntityProperties, unaskedPublicNames } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredWorkflowProviderProperties, workflowProviderScopeNote } from '../xml/workflowProviderXml.js';
@@ -53,7 +53,7 @@ import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTar
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
-import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
+import { withBlankLineAfterMethods, xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { bridgeValidateAfterWrite, canBridgeCreate, bridgeCreateObject, bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure, rejectedBridgeInput } from '../../bridge/index.js';
 import type { BridgeFailure } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -80,7 +80,7 @@ import {
   reconcileTableCreateProperties,
   renderTableCreateHonestyReport,
 } from '../xml/createTablePropertyHonesty.js';
-import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
+import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, unaskedAutoGroups, unaskedTableProperties, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
 import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.js';
 import { applyMenuItemBpDefaults, renderMenuItemBpNote } from '../xml/menuItemBpDefaults.js';
 import { menuItemFormAllLocal, menuItemFormRefHint } from '../xml/formDataSourceDomain.js';
@@ -134,7 +134,7 @@ function buildNoProjectPathWarning(): string {
     'no-project-path',
     scope,
     buildNoProjectPathWarningFull(),
-    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set it in .mcp.json).\n`,
+    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set workspace.projectPath in d365fo-mcp.json).\n`,
   );
 }
 
@@ -169,7 +169,7 @@ function buildNoProjectPathWarningFull(): string {
   // resolves by just passing projectPath; naming the key is enough.
   return `\n⚠️ addToProject=true but no projectPath could be resolved.\n` +
     `The file was created on disk but was NOT added to any Visual Studio project.\n` +
-    `Pass projectPath explicitly, or set servers.context.projectPath in .mcp.json.\n`;
+    `Pass projectPath explicitly, or set workspace.projectPath in d365fo-mcp.json (D365FO_PROJECT_PATH).\n`;
 }
 
 /**
@@ -325,6 +325,7 @@ export function renderEquivalentModifyCall(
 }
 
 const CreateD365FileArgsSchema = z.object({
+  bpCheck: z.union([z.boolean(), z.string()]).optional().describe('true = run the best-practice check on the object in this call.'),
   objectType: z
     .enum([
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
@@ -2040,12 +2041,13 @@ async function runCreate(
               // (CacheLookup=None on ConDemoRentLine). Refresh AFTER the last byte
               // this call writes, never before it.
               void debouncedRefresh.refresh(context.bridge);
-              const bp = smartResult.bpDefaults;
-              const bpSummary = bp
-                ? `\n📋 BP defaults: CacheLookup=${bp.cacheLookup ?? '(n/a)'}, TitleField1=${bp.titleField1 ?? '(none)'}, ` +
-                  `TitleField2=${bp.titleField2 ?? '(none)'}, PrimaryIndex=${bp.primaryIndex ?? '(none)'}, ` +
-                  `ClusteredIndex=${bp.clusteredIndex ?? '(none)'}`
-                : '';
+              const written = await fs.readFile(smartResult.filePath, 'utf-8').catch(() => '');
+              const fromFile = unaskedTableProperties(written, args.properties).filter(d => !honestyReport.includes(`• ${d}`));
+              const defaults = fromFile.length > 0 ? fromFile
+                : Object.entries(smartResult.bpDefaults ?? {}).filter(([, value]) => value).map(([name, value]) => `${name}=${value}`);
+              const autoGroups = unaskedAutoGroups(written, args.properties);
+              const bpSummary = (defaults.length > 0 ? `\n📋 BP defaults: ${defaults.join(', ')}` : '') +
+                (autoGroups.length > 0 ? `\n📋 Field groups filled: ${autoGroups.join('; ')}` : '');
 
               // Record the freshly-created file so undo_last_modification can roll
               // it back even in a non-git sandbox (PackagesLocalDirectory).
@@ -2072,7 +2074,7 @@ async function runCreate(
                   membershipOf(args.objectType, finalObjectName, actualModelName),
                 ),
               );
-              const bpNote = await runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context);
+              const bpNote = await runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context);
 
               return {
                 content: [
@@ -2197,7 +2199,7 @@ async function runCreate(
             )),
           );
           const bpNote = await timer.time('inline BP check',
-            () => runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
+            () => runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context));
           const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
           // The scalar properties the caller passed, against the file. A table has
           // its own reconcile above, so createIntentFor returns nothing for one.
@@ -2381,15 +2383,7 @@ async function runCreate(
       }
     }
 
-    // Safety net: ensure every pair of adjacent </Method>…<Method> is separated by
-    // exactly one blank line. This guards against xmlContent supplied by callers
-    // (e.g. from generate or generate_d365fo_xml) that might already be
-    // correct, or against edge-cases in the generator that produces no blank line.
-    // The replacement is idempotent: \n\n\n → \n\n (no double-blank lines created).
-    xmlContent = xmlContent.replace(
-      /<\/Method>\n(\t*)<Method>/g,
-      '</Method>\n\n$1<Method>'
-    );
+    xmlContent = withBlankLineAfterMethods(xmlContent);
 
     // #35: the template writer knows a FIXED property list too — anything else the
     // caller passed lands nowhere. Reconcile before the write so a repairable
@@ -2774,7 +2768,8 @@ async function runCreate(
     // same in 47 chars.
     const nextSteps = (args.addToProject
       ? `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`
-      : `Next: add the file to your .rnrproj, then build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`) +
+      : `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call. ` +
+        `The file is in no .rnrproj, as asked; Visual Studio shows it only once a project lists it.\n`) +
       // finalObjectName, not args.objectName — see renderBatchEditHint.
       renderBatchEditHint(args.objectType, finalObjectName, { afterCreate: true }) +
       `It exists now — do not create it again.\n`;
@@ -2805,7 +2800,7 @@ async function runCreate(
       )),
     );
     const bpNote = await timer.time('inline BP check', () =>
-      runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
+      runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context));
     // Offline X++ rules on the source as written. A create hands over the whole
     // class, so the class-scoped rules (COC004, COC005) apply here — the cheap
     // moment to catch what xppbp does not and only a build would.
@@ -2831,13 +2826,17 @@ async function runCreate(
       : '';
     // An entity with data management enabled names a staging table: create it now,
     // through this same handler, so the next build finds it (stagingTableProvisioning.ts).
-    const stagingNote = args.objectType === 'data-entity'
+    const publicNames = args.objectType === 'data-entity' && !args.xmlContent ? unaskedPublicNames(xmlContent, args.properties) : [];
+    const publicNamesNote = publicNames.length > 0
+      ? `\n📋 OData names set by default: ${publicNames.join(', ')}. Callers depend on them: change them now (properties, modify-property) or not at all.\n`
+      : '';
+    const stagingNote = publicNamesNote + (args.objectType === 'data-entity'
       ? await timer.time('staging table', () => provisionStagingTable(
           { entityName: finalObjectName, entityPath: diskPath, modelName: actualModelName!, args },
           context,
           handleCreateD365File,
         ))
-      : '';
+      : '');
 
     // Return success message with file path
     return {

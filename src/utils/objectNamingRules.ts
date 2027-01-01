@@ -374,7 +374,7 @@ export async function checkObjectNaming(
         errors.push(
           `baseObjectName is required for extension types (${args.objectType}), and it could not be ` +
           `derived from "${name}". Name the extension after its base — "MyBase_Extension" or ` +
-          `"MyBase.${'${'}ModelToken}Extension" — or ask the check directly, which does accept it: ` +
+          `"MyBase.MyModelExtension" — or ask the check directly, which does accept it: ` +
           `validate_object_naming(objectType="${args.objectType}", proposedName="${name}", baseObjectName="<base>").`,
         );
       } else {
@@ -676,10 +676,10 @@ export async function checkObjectNaming(
 
       if (args.objectType === 'security-duty') {
         if (
-          !/(Maintain|View|Inquire|Admin|Approve|Process)$/.test(nameWithoutSuffix) &&
+          !/(Maintain|View|Inquire|Admin|Approve|Process|Enable|Review|Submit|Inquiry|Configure|Duty)$/.test(nameWithoutSuffix) &&
           !(name.toLowerCase().includes('maintain') || name.toLowerCase().includes('view'))
         ) {
-          warnings.push(`Security duties typically end with: Maintain, View, Inquire, Admin, Approve, or Process.`);
+          warnings.push(`Security duties typically end with: Maintain, Inquire, View, Enable, Approve, Review, or Process.`);
         }
       }
 

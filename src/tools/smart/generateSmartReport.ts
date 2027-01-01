@@ -597,8 +597,10 @@ export async function handleGenerateSmartReport(
     type: p.type || 'str',
   }));
 
+  // Members start lower case, so `CustGroupId` of that type is not `CustGroupId CustGroupId`.
+  const memberOf = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
   const contractMemberDecls = contractParms
-    .map(p => `    ${p.type} ${p.name};`)
+    .map(p => `    ${p.type} ${memberOf(p.name)};`)
     .join('\n');
 
   const contractParmMethods = contractParms.map(p => {
@@ -606,18 +608,19 @@ export async function handleGenerateSmartReport(
     const labelAttr = p.label ? `,\n        SysOperationLabelAttribute('${p.label}')` : '';
     // No SysOperationMandatoryAttribute — it doesn't exist in D365FO. Mandatory
     // enforcement is done in validate() via checkFailed(), not a per-parameter attribute.
-    const defaultExpr = p.defaultValue ? p.defaultValue : p.name;
+    const member = memberOf(p.name);
+    const defaultExpr = p.defaultValue ? p.defaultValue : member;
     return [
       `    /// <summary>`,
       `    /// Gets or sets the ${p.name} parameter.`,
       `    /// </summary>`,
-      `    /// <param name="_${p.name}">The ${p.name} value.</param>`,
+      `    /// <param name="_${member}">The ${p.name} value.</param>`,
       `    /// <returns>The current ${p.name} value.</returns>`,
       `    [DataMemberAttribute('${p.name}')${labelAttr}]`,
-      `    public ${p.type} ${methodName}(${p.type} _${p.name} = ${defaultExpr})`,
+      `    public ${p.type} ${methodName}(${p.type} _${member} = ${defaultExpr})`,
       `    {`,
-      `        ${p.name} = _${p.name};`,
-      `        return ${p.name};`,
+      `        ${member} = _${member};`,
+      `        return ${member};`,
       `    }`,
     ].join('\n');
   }).join('\n\n');
@@ -635,14 +638,14 @@ export async function handleGenerateSmartReport(
   const needsValidate = mandatoryContractParams.length > 0 || (fromDateParam && toDateParam);
 
   const mandatoryChecks = mandatoryContractParams.map(p => [
-    `        if (!${p.name})`,
+    `        if (!${memberOf(p.name)})`,
     `        {`,
     `            ret = checkFailed(strFmt("@SYS110217", "${p.name}"));`,
     `        }`,
   ].join('\n')).join('\n');
 
   const dateRangeCheck = (fromDateParam && toDateParam) ? [
-    `        if (${fromDateParam.name} && ${toDateParam.name} && ${fromDateParam.name} > ${toDateParam.name})`,
+    `        if (${memberOf(fromDateParam.name)} && ${memberOf(toDateParam.name)} && ${memberOf(fromDateParam.name)} > ${memberOf(toDateParam.name)})`,
     `        {`,
     `            ret = checkFailed("@SYS120590");`,
     `        }`,
@@ -763,16 +766,19 @@ export async function handleGenerateSmartReport(
     : '';
 
   // X++ ignores case: a local `CustGroup` hides the table of that name in the query to be written.
-  const localNameOf = (name: string): string =>
-    (lookupSymbolNocase(rdb, name, ['table']) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}Filter` : name);
+  const localNameOf = (name: string, type?: string): string =>
+    (lookupSymbolNocase(rdb, name, ['table']) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}Filter`
+      : name.toLowerCase() === type?.toLowerCase() ? memberOf(name) : name);
 
-  // Contract parameter fetch — identical for the pre-processed variant
+  // Contract parameter fetch, identical for the pre-processed variant. A comment, because a
+  // variable that the query to be written does not use yet is a BPLocalVariableNotUsed.
   const contractFetchLines = (contractParms.length > 0)
     ? [
-        `        ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
+        `        // TODO: read the parameters and use them in the query:`,
+        `        //   ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
         ...contractParms.map(p => {
           const methodName = `parm${p.name.charAt(0).toUpperCase()}${p.name.slice(1)}`;
-          return `        ${p.type} ${localNameOf(p.name)} = ${contractVarName}.${methodName}();`;
+          return `        //   ${p.type} ${localNameOf(p.name, p.type)} = ${contractVarName}.${methodName}();`;
         }),
         ``,
       ]
@@ -967,11 +973,15 @@ export async function handleGenerateSmartReport(
     } else {
       // Nothing to pre-fill without a caller record, so the contract fetch stays in
       // the example — a declared-but-never-read local is a BPLocalVariableNotUsed.
+      const [first] = contractParms;
+      const example = first
+        ? `parm${first.name.charAt(0).toUpperCase()}${first.name.slice(1)}(${/^(?:Trans)?Date$/i.test(first.type ?? '') ? 'DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())' : '/* default value */'})`
+        : 'parmMyParameter(/* default value */)';
       prePromptBody = [
         `        // TODO: set default parameter values here. Fetch the contract where you read it:`,
         `        // Example:`,
         `        //     ${contractClassName} ${contractVarName} = this.parmReportContract().parmRdpContract() as ${contractClassName};`,
-        `        //     ${contractVarName}.parmFromDate(DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone()));`,
+        `        //     ${contractVarName}.${example};`,
       ].join('\n');
     }
 
@@ -1309,9 +1319,11 @@ export async function handleGenerateSmartReport(
         `⛔ DO NOT call \`generate\` again.`,
         ``,
         `⚠️ processReport() in the data provider is a stub (TODO): until it fills the table, and applies the contract's parameters, the report is empty.`,
+        ...(generatedObjects.some(o => o.content.includes('// TODO: set default parameter values here'))
+          ? ['ℹ️ prePromptModifyContract() in the controller is an optional stub (TODO): remove it if no parameter needs a default.'] : []),
         ``,
         `Next steps:`,
-        `1. Open Visual Studio and reload the project (close/reopen solution)`,
+        `1. If the objects are in a Visual Studio project, reload it (close/reopen solution)`,
         `2. Open the AxReport in Report Designer and fine-tune the RDL design`,
         `3. Build the project to compile all objects`,
         `4. Deploy to the report server (right-click report → Deploy)`,
