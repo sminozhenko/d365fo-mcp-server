@@ -1,9 +1,15 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { missingLabelAdvice } from '../../src/utils/labelDiskCheck';
 import { clearAutoDetectedModels, registerCustomModel } from '../../src/utils/modelClassifier';
 
 const label = (model: string) => ({ labelId: 'RentTitle', labelFileId: model, model });
-afterEach(() => clearAutoDetectedModels());
+beforeEach(() => {
+  for (const name of ['D365FO_MODEL_NAME', 'CUSTOM_MODELS', 'EXTENSION_PREFIX']) vi.stubEnv(name, '');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  clearAutoDetectedModels();
+});
 
 it('gives the create call for a custom model', () => {
   registerCustomModel('ContosoExt');

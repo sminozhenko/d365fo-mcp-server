@@ -136,7 +136,7 @@ export function missingLabelAdvice(label: { labelId: string; labelFileId: string
     `model="${label.model}", labelId="${label.labelId}", translations=[{language:"en-US", text:"…"}])`;
   // isStandardModel only means "not known as custom", so the text leaves open whose model it is.
   return isStandardModel(label.model)
-    ? `"${label.model}" is not one of the configured custom models. If it is Microsoft's, the index can be of ` +
+    ? `"${label.model}" is not one of the known custom models. If it is Microsoft's, the index can be of ` +
       `another application version: use another label. If it is your own, create the label: ${create}`
     : `Create it: ${create}`;
 }
