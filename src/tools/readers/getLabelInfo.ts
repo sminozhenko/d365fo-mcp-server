@@ -239,7 +239,7 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
             `treat it as NOT existing.\n` +
             `Checked: ${indexedPaths.join(', ')}\n\n` +
             `The index is ahead of the file system (a rolled-back run, a rebuild outside this ` +
-            `server, or a checkout). Using this reference compiles to a best-practice error ` +
+            `server, a checkout, an index of another version). Using this reference compiles to a best-practice error ` +
             `"Unknown label '${ref}'".\n\n` +
             missingLabelAdvice(first),
         }],

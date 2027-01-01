@@ -132,11 +132,11 @@ export async function labelMissingOnDisk(
 
 /** What to do about a label that is in the index but not in its file. */
 export function missingLabelAdvice(label: { labelId: string; labelFileId: string; model: string }): string {
-  // Nobody can add a label to Microsoft's file: the index is of another application version.
-  if (isStandardModel(label.model)) {
-    return `Model "${label.model}" is a standard model, so the index can be of another application version. ` +
-      `Use another label, or create one in your own model with labels(action="create").`;
-  }
-  return `Create it: labels(action="create", createIfMissing=true, labelFileId="${label.labelFileId}", ` +
+  const create = `labels(action="create", createIfMissing=true, labelFileId="${label.labelFileId}", ` +
     `model="${label.model}", labelId="${label.labelId}", translations=[{language:"en-US", text:"…"}])`;
+  // isStandardModel only means "not known as custom", so the text leaves open whose model it is.
+  return isStandardModel(label.model)
+    ? `"${label.model}" is not one of the configured custom models. If it is Microsoft's, the index can be of ` +
+      `another application version: use another label. If it is your own, create the label: ${create}`
+    : `Create it: ${create}`;
 }

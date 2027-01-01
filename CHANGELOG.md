@@ -63,7 +63,7 @@ those are called out explicitly below.
   deleted, and a copy in another folder does not replace it: after moving a model to another
   folder, re-index it. `REINDEX_ON_READ` now also works for models outside `AosService`. With an
   index of another application version, `labels` marks a standard label that the local file does
-  not have, and no longer advises to create it in Microsoft's model. (#1617)
+  not have, and says to use another label instead of creating it there. (#1617)
 
 ## [1.29.1] — 2026-12-31
 
