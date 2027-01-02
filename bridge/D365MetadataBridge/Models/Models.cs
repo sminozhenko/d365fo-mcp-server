@@ -379,7 +379,7 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("relations")]
         public List<QueryJoinRelationModel>? Relations { get; set; }
 
-        /// <summary>The join uses the relations of the table and names none.</summary>
+        /// <summary>The join uses a table relation; Relations can still name it.</summary>
         [JsonPropertyName("useRelations")]
         public bool? UseRelations { get; set; }
 
@@ -491,7 +491,7 @@ namespace D365MetadataBridge.Models
         public string? Status { get; set; }
     }
 
-    /// <summary>One join condition: two fields, or the name of a table relation.</summary>
+    /// <summary>One join condition: two fields, the name of a table relation, or both; the relation then decides.</summary>
     public class QueryJoinRelationModel
     {
         /// <summary>The data source that <see cref="Field"/> belongs to, usually the parent.</summary>

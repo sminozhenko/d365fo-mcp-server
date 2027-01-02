@@ -95,13 +95,13 @@ those are called out explicitly below.
   `EntityKey (primary): CustomerAccount, FromDate`. Without the bridge, the reply shows the
   fields of the primary key, not only its name. Rebuild or update the C# bridge to get the
   list of keys.
-- **`get_object_info` for a data entity shows its ranges and how its data sources are joined.**
-  Only the XML had them: nothing said that `InventInventoryMovementJournalHeaderEntity`
-  returns movement journals only. The reply now has one line per range, such as
-  `InventJournalTable.JournalType: Movement`, and each joined data source says
-  `(inner join)`, `(outer join)` or, when an inner join below an outer one needs it,
-  `(outer join, match required)`. A range that only affects an outer join is marked "does
-  not limit the records". Only the ranges need a rebuilt or updated C# bridge.
+- **`get_object_info` for a data entity shows its ranges, and how and on which fields its data
+  sources are joined.** That needed the XML before. Each joined data source has a line below its
+  parent: `SalesLine (inner join): ProjItemTrans.ProjTransIdRef = SalesLine.ProjTransId`. An
+  outer join that an inner join below it needs says `match required`. Each range has a line,
+  such as `InventJournalTable.JournalType: Movement`; one that only affects an outer join is
+  marked "does not limit the records". Rebuild or update the C# bridge; without that the
+  reply has only the type of each join.
 - **`get_object_info` shows which fields of a data entity or view are computed, by which
   method, and which entity fields are virtual.** The code read a property that they do not
   have, so they looked like mapped fields without a source. An entity now says `IsOverdue →

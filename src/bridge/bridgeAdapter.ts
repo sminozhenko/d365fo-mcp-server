@@ -1493,18 +1493,24 @@ function describeDataSource(ds: BridgeDataEntityDataSource, all: BridgeDataEntit
   return details.length > 0 ? `${ds.name} (${details.join(', ')})` : ds.name;
 }
 
-/** `Parent.Field = Child.Field`, or the table relation that the join uses. */
+/**
+ * `Parent.Field = Child.Field`, or the table relation that the join uses. With both, the
+ * platform joins on the relation and ignores the fields, which can differ from it.
+ */
 function joinConditions(ds: BridgeDataEntityDataSource): string {
-  const conditions = (ds.relations ?? []).map(r =>
-    r.field && r.relatedField
-      ? `${r.joinDataSource || ds.joinSource}.${r.field} = ${ds.name}.${r.relatedField}`
-      : `table relation ${r.relationName || '(no name)'}`,
-  );
+  const conditions = (ds.relations ?? []).map(r => {
+    const from = r.joinDataSource || ds.joinSource;
+    const fields = r.field && r.relatedField ? `${from}.${r.field} = ${ds.name}.${r.relatedField}` : '';
+    if (!r.relationName) return fields || 'table relation (no name)';
+    if (fields) return `${fields} (table relation ${r.relationName} decides)`;
+    const fromParent = from?.toLowerCase() === ds.joinSource?.toLowerCase();
+    return `table relation ${fromParent ? '' : `${from}.`}${r.relationName}`;
+  });
   if (conditions.length === 0 && ds.useRelations) return ': table relation';
   return conditions.length > 0 ? `: ${conditions.join(', ')}` : '';
 }
 
-/** One line when nothing is joined, else one per data source, indented below its parent. */
+/** One line when the bridge sent no join conditions, else one per data source, below its parent. */
 function dataSourceLines(all: BridgeDataEntityDataSource[]): string {
   const title = `\nData Sources (${all.length}):`;
   if (!all.some(ds => ds.relations || ds.useRelations)) {

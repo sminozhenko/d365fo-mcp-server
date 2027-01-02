@@ -321,11 +321,11 @@ export interface BridgeDataEntityDataSource {
   linkType?: string;
   ranges?: BridgeQueryRange[];
   relations?: BridgeJoinRelation[];
-  /** The join uses the relations of the table and names none. */
+  /** The join uses a table relation; `relations` can still name it. */
   useRelations?: boolean;
 }
 
-/** Two fields, or the name of a table relation. */
+/** Two fields, the name of a table relation, or both; the relation then decides. */
 export interface BridgeJoinRelation {
   /** The data source that `field` belongs to, usually the parent. */
   joinDataSource?: string;
