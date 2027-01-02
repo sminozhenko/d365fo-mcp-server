@@ -1476,22 +1476,31 @@ export async function tryBridgeDataEntity(
   }
 }
 
+/**
+ * Whether the entity leaves out a record without a match in this data source. An outer
+ * join keeps it, unless an inner join below needs the match again.
+ */
+function needsMatch(ds: BridgeDataEntityDataSource, all: BridgeDataEntityDataSource[]): boolean {
+  return ds.linkType !== 'OuterJoin' || all.some(child => child.joinSource === ds.name && needsMatch(child, all));
+}
+
 /** The name is what the field mappings use; the table only when it is another name. */
-function dataSourceWithTable(ds: BridgeDataEntityDataSource): string {
-  return ds.table && ds.table.toLowerCase() !== ds.name.toLowerCase() ? `${ds.name} (${ds.table})` : ds.name;
+function describeDataSource(ds: BridgeDataEntityDataSource, all: BridgeDataEntityDataSource[]): string {
+  const details: string[] = [];
+  if (ds.table && ds.table.toLowerCase() !== ds.name.toLowerCase()) details.push(ds.table);
+  if (ds.linkType) details.push(ds.linkType.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase());
+  if (ds.linkType === 'OuterJoin' && needsMatch(ds, all)) details.push('match required');
+  return details.length > 0 ? `${ds.name} (${details.join(', ')})` : ds.name;
 }
 
 /**
- * One line per range, marked when it cannot limit the records of the entity. On an outer
- * join it stands in the ON clause, and a record without a match stays. An inner join below
- * the outer one needs the match again, so there the range has no mark.
+ * One line per range, marked when it cannot limit the records of the entity: a range on an
+ * outer join stands in the ON clause, and a record without a match stays.
  */
 function rangeLines(dataSources: BridgeDataEntityDataSource[]): string[] {
-  const needsMatch = (ds: BridgeDataEntityDataSource): boolean =>
-    ds.linkType !== 'OuterJoin' || dataSources.some(child => child.joinSource === ds.name && needsMatch(child));
   return dataSources.flatMap(ds => {
     if (!ds.ranges?.length) return [];
-    const note = needsMatch(ds) ? '' : ' (outer join: does not limit the records)';
+    const note = needsMatch(ds, dataSources) ? '' : ' (outer join: does not limit the records)';
     return ds.ranges.map(r => `  ${ds.name}.${r.field}: ${r.value || '(any)'}${note}\n`);
   });
 }
@@ -1517,7 +1526,7 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
   if (e.dataSources.length > 0) {
-    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(dataSourceWithTable).join(', ')}\n`;
+    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => describeDataSource(ds, e.dataSources)).join(', ')}\n`;
   }
   const ranges = rangeLines(e.dataSources);
   if (ranges.length > 0) out += `Ranges (${ranges.length}):\n${ranges.join('')}`;

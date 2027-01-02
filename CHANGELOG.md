@@ -86,7 +86,7 @@ those are called out explicitly below.
 - **`get_object_info` for a data entity shows the names of its data sources.** The list had
   only their tables, so a table that is joined twice appeared twice under the same name
   (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were
-  not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity)`, with the table
+  not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity, …)`, with the table
   in brackets when it differs from the name. The reply without the C# bridge already had
   both.
 - **`get_object_info` for a data entity shows its keys with their fields.** The C# bridge read
@@ -95,13 +95,13 @@ those are called out explicitly below.
   `EntityKey (primary): CustomerAccount, FromDate`. Without the bridge, the reply shows the
   fields of the primary key, not only its name. Rebuild or update the C# bridge to get the
   list of keys.
-- **`get_object_info` for a data entity shows its ranges.** Only the XML had them: nothing said
-  that `InventInventoryMovementJournalHeaderEntity` returns movement journals only. Below the
-  data sources the reply now has one line per range, such as
-  `InventJournalTable.JournalType: Movement`. A range that only affects an outer join is
-  marked "does not limit the records", because a record without a match stays. An entity
-  without ranges gets the same reply as before. Rebuild or update the C# bridge to get the
-  ranges.
+- **`get_object_info` for a data entity shows its ranges and how its data sources are joined.**
+  Only the XML had them: nothing said that `InventInventoryMovementJournalHeaderEntity`
+  returns movement journals only. The reply now has one line per range, such as
+  `InventJournalTable.JournalType: Movement`, and each joined data source says
+  `(inner join)`, `(outer join)` or, when an inner join below an outer one needs it,
+  `(outer join, match required)`. A range that only affects an outer join is marked "does
+  not limit the records". Only the ranges need a rebuilt or updated C# bridge.
 - **`get_object_info` shows which fields of a data entity or view are computed, by which
   method, and which entity fields are virtual.** The code read a property that they do not
   have, so they looked like mapped fields without a source. An entity now says `IsOverdue →

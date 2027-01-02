@@ -59,8 +59,23 @@ describe('data entity ranges', () => {
       { name: 'Group', table: 'ContosoGroup', joinSource: 'Item', linkType: 'OuterJoin' },
       { name: 'GroupLine', table: 'ContosoGroupLine', joinSource: 'Group', linkType: 'InnerJoin' },
     ]);
+    // The data source line agrees: Setup and Item need a match, Email does not.
+    expect(reply).toContain('Email (ContosoEmail, outer join)');
+    expect(reply).toContain('Setup (ContosoSetup, outer join, match required)');
+    expect(reply).toContain('Item (ContosoItem, outer join, match required)');
     expect(reply).toContain(
       `  Rent.Posted: No\n  Email.IsPrimary: 1${note}\n  SetupLine.IsPrimary: 1\n  Item.IsPrimary: 1\n`,
+    );
+  });
+
+  it('shows how each data source is joined, next to its table', async () => {
+    const reply = await replyFor([
+      { name: 'Rent', table: 'ContosoRentTable' },
+      { name: 'InventDim', table: 'InventDim', joinSource: 'Rent', linkType: 'InnerJoin' },
+      { name: 'Email', table: 'ContosoEmail', joinSource: 'Rent', linkType: 'OuterJoin' },
+    ]);
+    expect(reply).toContain(
+      '\nData Sources (3): Rent (ContosoRentTable), InventDim (inner join), Email (ContosoEmail, outer join)\n',
     );
   });
 
