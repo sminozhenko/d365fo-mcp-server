@@ -1493,6 +1493,32 @@ function describeDataSource(ds: BridgeDataEntityDataSource, all: BridgeDataEntit
   return details.length > 0 ? `${ds.name} (${details.join(', ')})` : ds.name;
 }
 
+/** `Parent.Field = Child.Field`, or the table relation that the join uses. */
+function joinConditions(ds: BridgeDataEntityDataSource): string {
+  const conditions = (ds.relations ?? []).map(r =>
+    r.field && r.relatedField
+      ? `${r.joinDataSource || ds.joinSource}.${r.field} = ${ds.name}.${r.relatedField}`
+      : `table relation ${r.relationName || '(no name)'}`,
+  );
+  if (conditions.length === 0 && ds.useRelations) return ': table relation';
+  return conditions.length > 0 ? `: ${conditions.join(', ')}` : '';
+}
+
+/** One line when nothing is joined, else one per data source, indented below its parent. */
+function dataSourceLines(all: BridgeDataEntityDataSource[]): string {
+  const title = `\nData Sources (${all.length}):`;
+  if (!all.some(ds => ds.relations || ds.useRelations)) {
+    return `${title} ${all.map(ds => describeDataSource(ds, all)).join(', ')}\n`;
+  }
+  const depths = new Map<string, number>();
+  const lines = all.map(ds => {
+    const depth = ds.joinSource === undefined ? 1 : (depths.get(ds.joinSource) ?? 0) + 1;
+    depths.set(ds.name, depth);
+    return `${'  '.repeat(depth)}${describeDataSource(ds, all)}${joinConditions(ds)}\n`;
+  });
+  return `${title}\n${lines.join('')}`;
+}
+
 /**
  * One line per range, marked when it cannot limit the records of the entity: a range on an
  * outer join stands in the ON clause, and a record without a match stays.
@@ -1526,7 +1552,7 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
   if (e.dataSources.length > 0) {
-    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => describeDataSource(ds, e.dataSources)).join(', ')}\n`;
+    out += dataSourceLines(e.dataSources);
   }
   const ranges = rangeLines(e.dataSources);
   if (ranges.length > 0) out += `Ranges (${ranges.length}):\n${ranges.join('')}`;

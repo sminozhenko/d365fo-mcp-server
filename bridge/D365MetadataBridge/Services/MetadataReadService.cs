@@ -1918,6 +1918,8 @@ namespace D365MetadataBridge.Services
                     JoinSource = parent,
                     LinkType = parent == null ? null : Safe(() => (string)ds.JoinMode.ToString()),
                     Ranges = ReadRanges(ds, name),
+                    Relations = parent == null ? null : ReadJoinRelations(ds, name),
+                    UseRelations = parent != null && IsYes(() => ds.UseRelations) ? true : (bool?)null,
                 });
                 dynamic? children = null;
                 try { children = ds.DataSources; } catch { }
@@ -1942,6 +1944,26 @@ namespace D365MetadataBridge.Services
             }
             catch (Exception ex) { Warn("ranges", dataSourceName, ex); }
             return ranges.Count > 0 ? ranges : null;
+        }
+
+        /// <summary>The join conditions of one query data source, null when it has none.</summary>
+        private static List<QueryJoinRelationModel>? ReadJoinRelations(dynamic ds, string dataSourceName)
+        {
+            var relations = new List<QueryJoinRelationModel>();
+            try
+            {
+                if (ds.Relations != null)
+                    foreach (dynamic relation in ds.Relations)
+                        relations.Add(new QueryJoinRelationModel
+                        {
+                            JoinDataSource = Safe(() => (string)relation.JoinDataSource),
+                            Field = Safe(() => (string)relation.Field),
+                            RelatedField = Safe(() => (string)relation.RelatedField),
+                            RelationName = Safe(() => (string)relation.JoinRelationName),
+                        });
+            }
+            catch (Exception ex) { Warn("join relations", dataSourceName, ex); }
+            return relations.Count > 0 ? relations : null;
         }
 
         private static void Warn(string section, string obj, Exception ex) => Console.Error.WriteLine($"[WARN] Error reading {section} for {obj}: {ex.Message}");
