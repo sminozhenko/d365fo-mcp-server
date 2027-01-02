@@ -129,7 +129,7 @@ export interface XppViewFieldInfo {
   dataMethod?: string;
   labelId?: string;
   isComputed: boolean;
-  /** An entity field that is not in the database: X++ code fills it. */
+  /** An entity field that is not in the database: X++ code or an import sets it. */
   isVirtual: boolean;
 }
 

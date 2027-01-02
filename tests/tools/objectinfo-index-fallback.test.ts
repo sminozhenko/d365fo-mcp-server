@@ -211,7 +211,7 @@ describe('get_object_info — symbol-index fallback when the bridge is silent', 
     const text = result.content[0].text;
     expect(text).toContain('### Mapped Fields (1)');
     expect(text).toContain('### Computed Fields (1)\n\n| Field Name | Method |\n|---|---|\n| IsOverdue | computeIsOverdue |\n');
-    expect(text).toContain('### Virtual Fields, filled in X++ code (1)\n\nComment\n');
+    expect(text).toContain('### Virtual Fields, not in the database (1)\n\nComment\n');
   });
 
   it('still reports not-found (with a bridge note) when the index is empty', async () => {

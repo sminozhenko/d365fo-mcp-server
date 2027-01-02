@@ -555,8 +555,9 @@ export class XppMetadataParser {
     const allFields = [...entityFields, ...viewFields];
 
     return allFields.map((field: any) => {
-      // An entity names the method in ComputedFieldMethod, a view in ViewMethod, a few in Method.
-      const dataMethod = field.ComputedFieldMethod || field.ViewMethod || field.Method || undefined;
+      // ViewMethod is a method of the view. Method, in a few views, is one of SysComputedColumn or names its class.
+      const classMethod = field.Method && (field.Method.includes('::') ? field.Method : `SysComputedColumn::${field.Method}`);
+      const dataMethod = field.ComputedFieldMethod || field.ViewMethod || classMethod || undefined;
       // IsComputedField=No wins over a method: 2 shipped fields have both.
       const isVirtual = field.IsComputedField === 'No';
       const hasNoSourceField = /Unmapped|Computed/.test(field['i:type'] ?? '');

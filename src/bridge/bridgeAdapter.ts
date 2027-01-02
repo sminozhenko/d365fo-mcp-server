@@ -1426,7 +1426,7 @@ function formatView(v: BridgeViewInfo): string {
       out += `### Computed Fields (${computed.length})\n\n`;
       out += `| Field Name | Method | Type |\n|---|---|---|\n`;
       for (const f of computed) {
-        out += `| ${f.name} | ${f.dataMethod ?? '—'} | ${f.fieldType} |\n`;
+        out += `| ${f.name} | ${f.dataMethod || '—'} | ${f.fieldType} |\n`;
       }
       out += '\n';
     }
@@ -1483,7 +1483,7 @@ function dataSourceWithTable(ds: BridgeDataEntityDataSource): string {
 
 /** Where the value of a field without a source field comes from. */
 function unmappedFieldSource(field: BridgeDataEntityUnmappedField): string {
-  if (field.isVirtual) return 'virtual (filled in X++ code)';
+  if (field.isVirtual) return 'virtual (not in the database)';
   return field.computedFieldMethod ? `computed by ${field.computedFieldMethod}()` : 'computed, names no method';
 }
 

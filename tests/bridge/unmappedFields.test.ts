@@ -1,7 +1,7 @@
 /**
  * Fields of a data entity or view without a source field: a method computes the value in
- * the database, or X++ code fills it (virtual). The reply listed them like a field whose
- * source is unknown, because the code read a property that neither object has.
+ * the database, or the field is not in the database at all (virtual). The reply listed them
+ * like a field whose source is unknown, because the code read a property that neither has.
  */
 import { describe, it, expect } from 'vitest';
 import { tryBridgeDataEntity } from '../../src/bridge/bridgeAdapter.js';
@@ -40,7 +40,7 @@ describe('data entity fields without a source, with the bridge', () => {
     const reply = await replyFor(ENTITY);
     expect(reply).toContain('  RentNumber → ContosoRentTable.RentId\n');
     expect(reply).toContain('  IsOverdue → computed by computeIsOverdue()\n');
-    expect(reply).toContain('  Comment → virtual (filled in X++ code)\n');
+    expect(reply).toContain('  Comment → virtual (not in the database)\n');
     expect(reply).toContain('  NoMethod → computed, names no method\n');
   });
 
@@ -100,11 +100,13 @@ describe('fields without a source, from the XML', () => {
     const fields = await parse(
       'AxView',
       viewField('Location', '<ViewMethod>getLocation</ViewMethod>') +
-        viewField('IsCustomer', '<Method>isCustomer</Method>'),
+        viewField('IsCustomer', '<Method>isCustomer</Method>') +
+        viewField('Level', '<Method>ContosoRentColumns::level</Method>'),
     );
     expect(fields.map(f => [f.name, f.isComputed, f.dataMethod])).toEqual([
       ['Location', true, 'getLocation'],
-      ['IsCustomer', true, 'isCustomer'],
+      ['IsCustomer', true, 'SysComputedColumn::isCustomer'],
+      ['Level', true, 'ContosoRentColumns::level'],
     ]);
   });
 });

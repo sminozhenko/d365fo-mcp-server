@@ -904,8 +904,10 @@ namespace D365MetadataBridge.Services
                         }
                         else if (f is AxViewFieldComputed computed)
                         {
-                            // A few shipped views name the method in Method, all others in ViewMethod.
-                            vf.DataMethod = string.IsNullOrEmpty(computed.ViewMethod) ? computed.Method : computed.ViewMethod;
+                            // ViewMethod is a method of the view. Method, in a few views, is one of SysComputedColumn or names its class.
+                            vf.DataMethod = !string.IsNullOrEmpty(computed.ViewMethod) ? computed.ViewMethod
+                                : string.IsNullOrEmpty(computed.Method) || computed.Method.Contains("::") ? computed.Method
+                                : "SysComputedColumn::" + computed.Method;
                             vf.IsComputed = true;
                         }
                         result.Fields.Add(vf);

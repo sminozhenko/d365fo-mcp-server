@@ -270,7 +270,7 @@ function formatViewLike(
       out += '\n';
     }
     if (virtual.length > 0) {
-      out += `### Virtual Fields, filled in X++ code (${virtual.length})\n\n${virtual.map(f => f.name).join(', ')}\n\n`;
+      out += `### Virtual Fields, not in the database (${virtual.length})\n\n${virtual.map(f => f.name).join(', ')}\n\n`;
     }
   }
 

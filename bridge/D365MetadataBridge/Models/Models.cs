@@ -601,7 +601,7 @@ namespace D365MetadataBridge.Models
         public List<string> Fields { get; set; } = new List<string>();
     }
 
-    /// <summary>A field without a source field: computed by a method, or virtual (filled in X++ code).</summary>
+    /// <summary>A field without a source field: computed by a method, or virtual (not in the database).</summary>
     public class DataEntityUnmappedFieldModel
     {
         [JsonPropertyName("fieldName")]

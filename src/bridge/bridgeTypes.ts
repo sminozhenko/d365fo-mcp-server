@@ -322,7 +322,7 @@ export interface BridgeDataEntityKey {
   fields: string[];
 }
 
-/** A field without a source field: computed by a method, or virtual (filled in X++ code). */
+/** A field without a source field: computed by a method, or virtual (not in the database). */
 export interface BridgeDataEntityUnmappedField {
   fieldName: string;
   computedFieldMethod?: string;
