@@ -96,14 +96,13 @@ those are called out explicitly below.
   fields of the primary key, not only its name. Rebuild or update the C# bridge to get the
   list of keys.
 - **`get_object_info` shows which fields of a data entity or view are computed, by which
-  method, and which entity fields are virtual.** The code read a property that they do not have,
-  so they looked like mapped fields without a source. An entity now says `IsOverdue → computed
-  by computeIsOverdue()` or `Comment → virtual (not in the database)`, and, with the bridge,
-  names the `find_references` call that lists the places using a virtual field; a view
-  lists them with the method, or `SysComputedColumn::name`, in the column "Method" (was
-  "Data Method"). Update the C# bridge to get this. Without the bridge, run the extraction
-  again: only an object that has no extracted copy is read from its XML at once. No re-index
-  is needed.
+  method, and which entity fields are virtual.** The code read a property that they do not
+  have, so they looked like mapped fields without a source. An entity now says `IsOverdue →
+  computed by computeIsOverdue()` or `Comment → virtual (not in the database)`, and, with
+  the bridge, names the `find_references` call for the places that use it; a view lists them
+  with the method, or `SysComputedColumn::name`, in the column "Method" (was "Data Method").
+  Update the C# bridge to get this; without the bridge, run the extraction again. No
+  re-index is needed.
 
 ## [1.29.1] — 2026-12-31
 
