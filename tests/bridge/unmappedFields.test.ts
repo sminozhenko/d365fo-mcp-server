@@ -51,7 +51,7 @@ describe('data entity fields without a source, with the bridge', () => {
   });
 
   it('names the call that finds the methods of a virtual field, once and only when one is listed', async () => {
-    const hint = 'Methods that use a virtual field: find_references("ContosoRentEntity.Comment")\n';
+    const hint = 'Virtual fields can be set or read in several places: find_references("ContosoRentEntity.Comment")\n';
     const second = { fieldName: 'RentNumber', isVirtual: true };
     const twoVirtual = { ...ENTITY, fieldMappings: [], unmappedFields: [...ENTITY.unmappedFields!, second] };
     expect(await replyFor(ENTITY)).toContain(hint);

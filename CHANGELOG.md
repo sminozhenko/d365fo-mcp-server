@@ -99,7 +99,7 @@ those are called out explicitly below.
   method, and which entity fields are virtual.** The code read a property that they do not have,
   so they looked like mapped fields without a source. An entity now says `IsOverdue → computed
   by computeIsOverdue()` or `Comment → virtual (not in the database)`, and, with the bridge,
-  names the `find_references` call that lists the methods using a virtual field; a view
+  names the `find_references` call that lists the places using a virtual field; a view
   lists them with the method, or `SysComputedColumn::name`, in the column "Method" (was
   "Data Method"). Update the C# bridge to get this. Without the bridge, run the extraction
   again: only an object that has no extracted copy is read from its XML at once. No re-index
