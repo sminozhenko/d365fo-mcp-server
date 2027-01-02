@@ -38,4 +38,10 @@ describe('data entity data sources (bridge)', () => {
     expect(body).toMatch(/AddQueryDataSources\(\s*children\s*,\s*name\s*,\s*into\s*\)/);
     expect(body).toMatch(/JoinSource\s*=\s*parent/);
   });
+
+  it('the helper reads the join mode and the ranges of each data source', () => {
+    const body = methodBody(src, 'private static void AddQueryDataSources(');
+    expect(body).toMatch(/LinkType\s*=[^,]*ds\.JoinMode/);
+    expect(body).toMatch(/Ranges\s*=\s*ReadRanges\(\s*ds\s*,/);
+  });
 });

@@ -1481,6 +1481,21 @@ function dataSourceWithTable(ds: BridgeDataEntityDataSource): string {
   return ds.table && ds.table.toLowerCase() !== ds.name.toLowerCase() ? `${ds.name} (${ds.table})` : ds.name;
 }
 
+/**
+ * One line per range, marked when it cannot limit the records of the entity. On an outer
+ * join it stands in the ON clause, and a record without a match stays. An inner join below
+ * the outer one needs the match again, so there the range has no mark.
+ */
+function rangeLines(dataSources: BridgeDataEntityDataSource[]): string[] {
+  const needsMatch = (ds: BridgeDataEntityDataSource): boolean =>
+    ds.linkType !== 'OuterJoin' || dataSources.some(child => child.joinSource === ds.name && needsMatch(child));
+  return dataSources.flatMap(ds => {
+    if (!ds.ranges?.length) return [];
+    const note = needsMatch(ds) ? '' : ' (outer join: does not limit the records)';
+    return ds.ranges.map(r => `  ${ds.name}.${r.field}: ${r.value || '(any)'}${note}\n`);
+  });
+}
+
 /** Where the value of a field without a source field comes from. */
 function unmappedFieldSource(field: BridgeDataEntityUnmappedField): string {
   if (field.isVirtual) return 'virtual (not in the database)';
@@ -1504,6 +1519,8 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   if (e.dataSources.length > 0) {
     out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(dataSourceWithTable).join(', ')}\n`;
   }
+  const ranges = rangeLines(e.dataSources);
+  if (ranges.length > 0) out += `Ranges (${ranges.length}):\n${ranges.join('')}`;
 
   // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
   // The list used to stop at 8 names and the mappings at 20, with no way to the rest.

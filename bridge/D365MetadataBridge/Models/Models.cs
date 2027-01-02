@@ -371,6 +371,10 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("linkType")]
         public string? LinkType { get; set; }
 
+        /// <summary>Only for the data sources of a view or data entity; a form has none here.</summary>
+        [JsonPropertyName("ranges")]
+        public List<QueryRangeModel>? Ranges { get; set; }
+
         // --- New gap-fill properties ---
 
         [JsonPropertyName("allowEdit")]

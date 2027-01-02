@@ -1095,25 +1095,7 @@ namespace D365MetadataBridge.Services
             try { model.JoinMode = Safe(() => ds.JoinMode?.ToString()); } catch { }
             try { model.FetchMode = Safe(() => ds.FetchMode?.ToString()); } catch { }
 
-            // Ranges
-            try
-            {
-                if (ds.Ranges != null)
-                {
-                    model.Ranges = new List<QueryRangeModel>();
-                    foreach (dynamic range in ds.Ranges)
-                    {
-                        model.Ranges.Add(new QueryRangeModel
-                        {
-                            Field = Safe(() => (string)range.Field) ?? "",
-                            Value = Safe(() => (string)range.Value),
-                            Status = Safe(() => range.Status?.ToString()),
-                        });
-                    }
-                    if (model.Ranges.Count == 0) model.Ranges = null;
-                }
-            }
-            catch { }
+            model.Ranges = ReadRanges(ds, model.Name);
 
             // Fields
             try
@@ -1935,11 +1917,31 @@ namespace D365MetadataBridge.Services
                     Table = Safe(() => (string)ds.Table) ?? "",
                     JoinSource = parent,
                     LinkType = parent == null ? null : Safe(() => (string)ds.JoinMode.ToString()),
+                    Ranges = ReadRanges(ds, name),
                 });
                 dynamic? children = null;
                 try { children = ds.DataSources; } catch { }
                 AddQueryDataSources(children, name, into);
             }
+        }
+
+        /// <summary>The ranges of one query data source, null when it has none.</summary>
+        private static List<QueryRangeModel>? ReadRanges(dynamic ds, string dataSourceName)
+        {
+            var ranges = new List<QueryRangeModel>();
+            try
+            {
+                if (ds.Ranges != null)
+                    foreach (dynamic range in ds.Ranges)
+                        ranges.Add(new QueryRangeModel
+                        {
+                            Field = Safe(() => (string)range.Field) ?? "",
+                            Value = Safe(() => (string)range.Value),
+                            Status = Safe(() => range.Status?.ToString()),
+                        });
+            }
+            catch (Exception ex) { Warn("ranges", dataSourceName, ex); }
+            return ranges.Count > 0 ? ranges : null;
         }
 
         private static void Warn(string section, string obj, Exception ex) => Console.Error.WriteLine($"[WARN] Error reading {section} for {obj}: {ex.Message}");
