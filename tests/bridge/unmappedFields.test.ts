@@ -50,6 +50,25 @@ describe('data entity fields without a source, with the bridge', () => {
     expect(reply).not.toContain('Comment');
   });
 
+  it('names the call that finds the methods of a virtual field, once and only when one is listed', async () => {
+    const hint = 'Methods that use a virtual field: find_references("ContosoRentEntity.Comment")\n';
+    const second = { fieldName: 'RentNumber', isVirtual: true };
+    const twoVirtual = { ...ENTITY, fieldMappings: [], unmappedFields: [...ENTITY.unmappedFields!, second] };
+    expect(await replyFor(ENTITY)).toContain(hint);
+    expect(await replyFor(ENTITY, 0, 'Comment')).toContain(hint);
+    expect((await replyFor(twoVirtual)).match(/find_references/g)).toHaveLength(1);
+    expect(await replyFor(ENTITY, 0, 'Overdue')).not.toContain('find_references');
+  });
+
+  it('puts that call before the note about more fields, on the page that shows the virtual field', async () => {
+    const plain = Array.from({ length: 60 }, (_, i) => ({ name: `Field${i}`, fieldType: 'String', mandatory: false }));
+    const long = { ...ENTITY, fields: [...ENTITY.fields, ...plain] };
+    const first = await replyFor(long);
+    expect(first.indexOf('find_references("')).toBeGreaterThan(0);
+    expect(first.indexOf('find_references("')).toBeLessThan(first.indexOf('more fields'));
+    expect(await replyFor(long, 50)).not.toContain('find_references');
+  });
+
   it('lists the bare name when an older bridge does not send it', async () => {
     const reply = await replyFor({ ...ENTITY, unmappedFields: undefined });
     expect(reply).toContain('  IsOverdue\n');

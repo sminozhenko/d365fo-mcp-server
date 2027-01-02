@@ -1518,6 +1518,9 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
       const source = sourceOf.get(f.name);
       out += source ? `  ${f.name} → ${source}\n` : `  ${f.name}\n`;
     }
+    // "virtual" names no method, and agents that guessed postLoad missed a second one.
+    const virtual = page.visible.find(f => e.unmappedFields?.some(uf => uf.isVirtual && uf.fieldName === f.name));
+    if (virtual) out += `Methods that use a virtual field: find_references("${e.name}.${virtual.name}")\n`;
     out += fieldsFooter(page);
   } else if (e.fieldMappings && e.fieldMappings.length > 0) {
     const page = pageFields(e.fieldMappings.map(fm => ({ ...fm, name: fm.fieldName })), fieldsOffset, fieldFilter);
